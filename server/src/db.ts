@@ -94,6 +94,14 @@ db.exec(`
     details_json TEXT,
     created_at TEXT NOT NULL
   );
+
+  CREATE TABLE IF NOT EXISTS spent_sequences (
+    user_id TEXT NOT NULL,
+    seq INTEGER NOT NULL,
+    packet_hash TEXT NOT NULL,
+    created_at TEXT NOT NULL,
+    PRIMARY KEY (user_id, seq)
+  );
 `);
 
 // Safe schema migration for existing SQLite databases created before seq/hash chaining.

@@ -23,16 +23,34 @@ export type RiskReport = {
 const localHeuristicReport = (input: RiskInput): RiskReport => {
   const total = input.transactions.reduce((sum, txn) => sum + txn.amountPaise, 0);
   const highValueCount = input.transactions.filter((txn) => txn.amountPaise >= 40000).length;
-  const score = Math.min(95, input.rejectedSignals.length * 25 + highValueCount * 10);
+  const highVelocity = input.transactions.length >= 5;
+  const merchantCounts = new Map<string, number>();
+  for (const txn of input.transactions) {
+    merchantCounts.set(txn.merchantId, (merchantCounts.get(txn.merchantId) ?? 0) + 1);
+  }
+  const maxSameMerchant = Math.max(0, ...merchantCounts.values());
+
+  const velocityPenalty = highVelocity ? 10 : 0;
+  const concentrationPenalty = maxSameMerchant >= 4 ? 10 : 0;
+  const score = Math.min(
+    95,
+    input.rejectedSignals.length * 25 + highValueCount * 10 + velocityPenalty + concentrationPenalty
+  );
 
   const findings = [
-    `${input.transactions.length} pending transaction(s), total ₹${(total / 100).toFixed(2)}.`,
+    `${input.transactions.length} offline transaction(s) in batch, total ₹${(total / 100).toFixed(2)}.`,
     highValueCount > 0
-      ? `${highValueCount} transaction(s) are near the offline limit.`
+      ? `${highValueCount} transaction(s) are near the ₹500 offline limit.`
       : "No transaction is near the offline limit.",
+    highVelocity
+      ? `Elevated offline velocity (${input.transactions.length} txns in a single sync batch).`
+      : "Offline batch velocity is within normal range.",
+    maxSameMerchant >= 4
+      ? `High concentration: ${maxSameMerchant} transactions targeted the same merchant.`
+      : "Merchant distribution looks normal.",
     input.rejectedSignals.length > 0
       ? `Rejected signals observed: ${input.rejectedSignals.join(", ")}.`
-      : "No replay or tamper rejection was observed in this batch."
+      : "No replay, tamper, or chain-fork rejection was observed in this batch."
   ];
 
   return {

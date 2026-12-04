@@ -620,6 +620,12 @@ const handlePreload = async () => {
   setBusy(elements.preloadBtn, true, "");
   try {
     const amountRupees = Number(elements.preloadAmount.value);
+    const amountPaise = Math.round(amountRupees * 100);
+    const serverBalance = appState && appState.wallet ? appState.wallet.balancePaise : 0;
+    const capPaise = appConfig ? appConfig.offlineWalletCapPaise : 200000;
+    if (serverBalance + amountPaise > capPaise) {
+      throw new Error(`Exceeds ₹${capPaise / 100} offline wallet cap.`);
+    }
     const created = await postJson("/api/preload/create", { amountRupees });
 
     if (created.mode === "simulated" || !appConfig.hasRazorpayKeys) {
@@ -1186,13 +1192,19 @@ const renderRiskAndAudit = () => {
 
     const top = document.createElement("div");
     top.className = "kvList";
-    const r1 = document.createElement("div");
-    r1.innerHTML = `<span>Batch ID</span><strong>${latest.batch_id}</strong>`;
-    const r2 = document.createElement("div");
-    r2.innerHTML = `<span>Risk Score</span><strong>${score}/100 (${tier.toUpperCase()})</strong>`;
-    const r3 = document.createElement("div");
-    r3.innerHTML = `<span>Model</span><strong>${parsed.model || "heuristic"}</strong>`;
-    top.append(r1, r2, r3);
+    [
+      ["Batch ID", latest.batch_id],
+      ["Risk Score", `${score}/100 (${tier.toUpperCase()})`],
+      ["Model", parsed.model || "heuristic"]
+    ].forEach(([k, v]) => {
+      const line = document.createElement("div");
+      const s = document.createElement("span");
+      const b = document.createElement("strong");
+      s.textContent = k;
+      b.textContent = String(v);
+      line.append(s, b);
+      top.appendChild(line);
+    });
 
     const meter = document.createElement("div");
     meter.className = "riskMeterTrack";
@@ -1386,6 +1398,11 @@ elements.copyPubKeyBtn.addEventListener("click", async () => {
 });
 elements.rotateKeyBtn.addEventListener("click", async () => {
   if (!requireOnline("Key rotation")) return;
+  const local = loadLocalState();
+  if (local.pendingMerchantLedger.length > 0 || local.pendingCustomerDebits.length > 0) {
+    toast("Sync pending offline packets before rotating device keys so existing IOUs remain verifiable.", "error");
+    return;
+  }
   try {
     deviceKeyPair = await generateDeviceKeyPair();
     const pem = publicKeyRawToSpkiPem(deviceKeyPair.publicKeyRaw);

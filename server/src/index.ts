@@ -166,6 +166,7 @@ app.post(
       DELETE FROM central_transactions;
       DELETE FROM risk_reports;
       DELETE FROM audit_events;
+      DELETE FROM spent_sequences;
       UPDATE wallets SET balance_paise = 0, reserved_paise = 0, last_synced_seq = 0, last_synced_hash = 'GENESIS', updated_at = '${nowIso()}' WHERE user_id = 'USER1';
     `);
     logAuditEvent("DEMO_RESET", "OPERATOR", "Demo state and ledgers reset to zero.");
@@ -228,8 +229,12 @@ app.post(
   asyncHandler(async (req, res) => {
     const parsed = z.object({ amountRupees: z.number().positive().max(2000) }).parse(req.body);
     const amountPaise = rupeesToPaise(parsed.amountRupees);
-    if (amountPaise > config.offlineWalletCapPaise) {
-      res.status(400).json({ error: "Preload exceeds the offline wallet cap." });
+    const wallet = getWallet();
+    if (wallet.balance_paise + amountPaise > config.offlineWalletCapPaise) {
+      const remaining = Math.max(0, config.offlineWalletCapPaise - wallet.balance_paise);
+      res.status(400).json({
+        error: `Preload exceeds the ₹${paiseToRupees(config.offlineWalletCapPaise)} offline wallet cap (₹${paiseToRupees(remaining)} remaining).`
+      });
       return;
     }
 
@@ -294,6 +299,12 @@ app.post(
 
     if (!isSimulated && !isVerified) {
       res.status(400).json({ error: "Razorpay payment signature verification failed." });
+      return;
+    }
+
+    const wallet = getWallet();
+    if (wallet.balance_paise + preload.amount_paise > config.offlineWalletCapPaise) {
+      res.status(400).json({ error: "Wallet balance would exceed the offline wallet cap." });
       return;
     }
 
@@ -538,8 +549,20 @@ app.post(
 
     db.exec("BEGIN");
     try {
+      // Sort packets by sequence number ascending so multi-merchant batches
+      // arriving in mixed order still verify their hash chain cleanly.
+      const orderedPackets = [...parsed.packets].sort((a, b) => {
+        try {
+          const seqA = decodePacket(a.armored).payload.seq ?? Number.MAX_SAFE_INTEGER;
+          const seqB = decodePacket(b.armored).payload.seq ?? Number.MAX_SAFE_INTEGER;
+          return seqA - seqB;
+        } catch {
+          return 0;
+        }
+      });
+
       // 1) New-style: client-signed-and-accepted packets submitted directly.
-      for (const item of parsed.packets) {
+      for (const item of orderedPackets) {
         let packet: OfflinePacket;
         try {
           packet = decodePacket(item.armored);
@@ -568,8 +591,36 @@ app.post(
         const notExpired = Date.parse(payload.expiresAt) >= Date.parse(payload.issuedAt);
         const sigValid = Boolean(publicKey) && verifyPacket(packet, publicKey as string);
         const balanceOk = runningBalance - payload.amountPaise >= 0;
+
         const hasChainMeta = typeof payload.seq === "number" && typeof payload.prevHash === "string";
-        const chainOk = !hasChainMeta || (payload.seq === runningSeq + 1 && payload.prevHash === runningHash);
+        let chainOk = true;
+        let chainReason = "";
+        if (hasChainMeta) {
+          const seqNum = payload.seq as number;
+          if (seqNum < 1 || !Number.isInteger(seqNum)) {
+            chainOk = false;
+            chainReason = `Invalid sequence number (${seqNum})`;
+          } else {
+            const dupSeq = db
+              .prepare("SELECT packet_hash FROM spent_sequences WHERE user_id = ? AND seq = ?")
+              .get(payload.userId, seqNum) as { packet_hash: string } | undefined;
+            if (dupSeq) {
+              chainOk = false;
+              chainReason = `Chain fork / duplicate sequence #${seqNum} (double-spend attempt)`;
+            } else if (seqNum > 1) {
+              const prevSeqRow = db
+                .prepare("SELECT packet_hash FROM spent_sequences WHERE user_id = ? AND seq = ?")
+                .get(payload.userId, seqNum - 1) as { packet_hash: string } | undefined;
+              if (prevSeqRow && payload.prevHash !== prevSeqRow.packet_hash) {
+                chainOk = false;
+                chainReason = `Broken hash chain at sequence #${seqNum}`;
+              }
+            } else if (seqNum === 1 && payload.prevHash !== "GENESIS") {
+              chainOk = false;
+              chainReason = "Invalid genesis prevHash for sequence #1";
+            }
+          }
+        }
 
         if (!sigValid || alreadyCentral || !withinLimit || !notExpired || !balanceOk || !chainOk) {
           const reason = !sigValid
@@ -577,7 +628,7 @@ app.post(
             : alreadyCentral
               ? "Replay detected (already settled)"
               : !chainOk
-                ? `Chain fork / sequence mismatch (expected seq ${runningSeq + 1}, got ${payload.seq})`
+                ? chainReason
                 : !withinLimit
                   ? "Exceeds offline transaction limit"
                   : !notExpired
@@ -617,9 +668,16 @@ app.post(
         }
 
         runningBalance -= payload.amountPaise;
+        const itemHash = sha256Hex(item.armored);
         if (hasChainMeta) {
-          runningSeq = payload.seq as number;
-          runningHash = sha256Hex(item.armored);
+          const seqNum = payload.seq as number;
+          db.prepare(
+            "INSERT INTO spent_sequences (user_id, seq, packet_hash, created_at) VALUES (?, ?, ?, ?)"
+          ).run(payload.userId, seqNum, itemHash, nowIso());
+          if (seqNum >= runningSeq) {
+            runningSeq = seqNum;
+            runningHash = itemHash;
+          }
         }
 
         db.prepare(
@@ -635,7 +693,9 @@ app.post(
         );
 
         db.prepare(
-          "INSERT INTO customer_ledger (txn_id, amount_paise, direction, status, payload, created_at) VALUES (?, ?, ?, ?, ?, ?)"
+          `INSERT INTO customer_ledger (txn_id, amount_paise, direction, status, payload, created_at)
+           VALUES (?, ?, ?, ?, ?, ?)
+           ON CONFLICT(txn_id) DO UPDATE SET status = 'SYNCED'`
         ).run(payload.nonce, payload.amountPaise, "DEBIT", "SYNCED", item.armored, nowIso());
 
         const alreadyInMerchantLedger = db
