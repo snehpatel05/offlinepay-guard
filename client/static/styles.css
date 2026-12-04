@@ -286,13 +286,15 @@ label {
   font-weight: 800;
 }
 
-input {
+input,
+select {
   width: 100%;
   border: 0;
   outline: 0;
   background: transparent;
   color: #17201d;
   font-weight: 800;
+  font: inherit;
 }
 
 .twoInputs {
@@ -459,5 +461,430 @@ td {
   .ghostButton,
   .pill {
     width: 100%;
+  }
+}
+
+
+/* ---------------------------------------------------------------
+   Multi-tab navigation & extended professional panels
+   --------------------------------------------------------------- */
+
+.tabNav {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin: 0 0 18px;
+  padding: 6px;
+  border-radius: 8px;
+  background: white;
+  border: 1px solid #dde7e2;
+  overflow-x: auto;
+}
+
+.tabButton {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 38px;
+  padding: 0 14px;
+  border: 1px solid transparent;
+  border-radius: 6px;
+  background: transparent;
+  color: #52645d;
+  font-weight: 700;
+  font-size: 0.9rem;
+  white-space: nowrap;
+  transition: background-color 0.15s ease, color 0.15s ease, border-color 0.15s ease;
+}
+
+.tabButton:hover {
+  background: #f4f7f5;
+  color: #17201d;
+}
+
+.tabButton.tabActive {
+  background: #176b5b;
+  color: white;
+  border-color: #176b5b;
+}
+
+.tabCount {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 20px;
+  height: 20px;
+  padding: 0 6px;
+  border-radius: 999px;
+  background: #dff4ed;
+  color: #0e5f50;
+  font-size: 0.74rem;
+  font-weight: 800;
+}
+
+.tabButton.tabActive .tabCount {
+  background: rgba(255, 255, 255, 0.22);
+  color: white;
+}
+
+.chipRow {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin: -4px 0 4px;
+}
+
+.chipButton {
+  min-height: 30px;
+  padding: 0 10px;
+  border-radius: 6px;
+  border: 1px solid #d4e0db;
+  background: #f7faf8;
+  color: #243530;
+  font-size: 0.82rem;
+  font-weight: 700;
+}
+
+.chipButton:hover {
+  border-color: #176b5b;
+  color: #176b5b;
+}
+
+.posStatsGrid {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 14px;
+  margin-bottom: 18px;
+}
+
+.statCard {
+  background: white;
+  border: 1px solid #dde7e2;
+  border-radius: 8px;
+  padding: 16px 18px;
+  box-shadow: 0 8px 24px rgba(23, 32, 29, 0.04);
+}
+
+.statCard .stepLabel {
+  color: #63746e;
+}
+
+.statCard strong {
+  display: block;
+  margin-top: 8px;
+  font-size: 1.25rem;
+  color: #17201d;
+}
+
+.posGrid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 18px;
+}
+
+.tokenPreview {
+  min-height: 210px;
+  display: grid;
+  place-items: center;
+  padding: 18px;
+  border-radius: 8px;
+  background: #f7faf8;
+  border: 1px solid #d4e0db;
+}
+
+.tokenPlaceholder {
+  color: #5f6f69;
+  text-align: center;
+  line-height: 1.5;
+  font-size: 0.92rem;
+}
+
+.tokenCard {
+  width: 100%;
+  display: grid;
+  grid-template-columns: 116px 1fr;
+  gap: 16px;
+  align-items: center;
+}
+
+.tokenMatrix {
+  width: 116px;
+  height: 116px;
+  padding: 8px;
+  border-radius: 8px;
+  background: white;
+  border: 1px solid #c9d8d2;
+  display: grid;
+  grid-template-columns: repeat(9, 1fr);
+  gap: 2px;
+}
+
+.tokenCell {
+  border-radius: 1px;
+  background: #eef3f1;
+}
+
+.tokenCell.on {
+  background: #17201d;
+}
+
+.tokenMeta {
+  display: grid;
+  gap: 6px;
+  font-size: 0.88rem;
+}
+
+.tokenMeta div {
+  display: flex;
+  justify-content: space-between;
+  gap: 10px;
+  border-bottom: 1px solid #e7efeb;
+  padding-bottom: 4px;
+}
+
+.tokenMeta span {
+  color: #63746e;
+}
+
+.filterBar {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.compactSelect {
+  width: auto;
+  min-height: 42px;
+  padding: 0 12px;
+  border-radius: 8px;
+  border: 1px solid #c9d8d2;
+  background: #fbfdfc;
+  font-size: 0.88rem;
+}
+
+.kvList {
+  display: grid;
+  gap: 10px;
+}
+
+.kvList > div {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding-bottom: 8px;
+  border-bottom: 1px solid #e7efeb;
+  font-size: 0.92rem;
+}
+
+.kvList span {
+  color: #5f6f69;
+  font-weight: 600;
+}
+
+.kvList strong {
+  color: #17201d;
+  text-align: right;
+}
+
+.mono {
+  font-family: ui-monospace, SFMono-Regular, Consolas, monospace;
+  font-size: 0.84rem;
+}
+
+.mutedCopy {
+  color: #5f6f69;
+  font-size: 0.92rem;
+  line-height: 1.5;
+}
+
+.fieldHint {
+  margin-top: -6px;
+  color: #63746e;
+  font-size: 0.82rem;
+}
+
+.simGrid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 10px;
+  margin-top: 16px;
+}
+
+.simResultBox {
+  margin-top: 14px;
+  padding: 14px;
+  border-radius: 8px;
+  background: #fbfdfc;
+  border: 1px solid #d4e0db;
+  font-size: 0.9rem;
+  line-height: 1.45;
+}
+
+.simResultBox.blocked {
+  background: #fdf6f5;
+  border-color: #e9c5bf;
+  color: #7d291e;
+}
+
+.inspectorGrid {
+  margin-top: 16px;
+  display: grid;
+  grid-template-columns: 0.9fr 1.1fr;
+  gap: 18px;
+}
+
+.inspectorCol h3 {
+  margin: 0 0 10px;
+  font-size: 0.95rem;
+  color: #17201d;
+}
+
+.checkList {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: 8px;
+}
+
+.checkList li {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 10px 12px;
+  border-radius: 8px;
+  background: #f7faf8;
+  border: 1px solid #dde7e2;
+  font-size: 0.88rem;
+}
+
+.checkPass {
+  color: #0e5f50;
+  font-weight: 800;
+}
+
+.checkFail {
+  color: #b94232;
+  font-weight: 800;
+}
+
+.codeBlock {
+  margin: 0;
+  padding: 12px;
+  border-radius: 8px;
+  background: #f7faf8;
+  border: 1px solid #d4e0db;
+  font-family: ui-monospace, SFMono-Regular, Consolas, monospace;
+  font-size: 0.78rem;
+  line-height: 1.45;
+  overflow-x: auto;
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+
+.riskDetailCard {
+  display: grid;
+  gap: 12px;
+}
+
+.riskMeterTrack {
+  width: 100%;
+  height: 10px;
+  border-radius: 999px;
+  background: #eef3f1;
+  overflow: hidden;
+}
+
+.riskMeterFill {
+  height: 100%;
+  border-radius: 999px;
+  background: #176b5b;
+  transition: width 0.25s ease;
+}
+
+.riskMeterFill.medium {
+  background: #b87a14;
+}
+
+.riskMeterFill.high {
+  background: #b94232;
+}
+
+.toggleRow {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin-top: 16px;
+  font-weight: 600;
+  color: #243530;
+  cursor: pointer;
+}
+
+.toggleRow input[type="checkbox"] {
+  width: 18px;
+  height: 18px;
+  accent-color: #176b5b;
+}
+
+.tableLinkBtn {
+  min-height: 28px;
+  padding: 0 10px;
+  border-radius: 6px;
+  border: 1px solid #c9d8d2;
+  background: white;
+  color: #176b5b;
+  font-size: 0.8rem;
+  font-weight: 700;
+}
+
+.tableBadge.danger {
+  background: #fbeae7;
+  color: #b94232;
+}
+
+.tableBadge.pending {
+  background: #eef4f8;
+  color: #18567a;
+}
+
+.modalBackdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 20;
+  display: grid;
+  place-items: center;
+  padding: 16px;
+  background: rgba(23, 32, 29, 0.45);
+}
+
+.modalCard {
+  width: min(560px, 100%);
+  max-height: 90vh;
+  overflow-y: auto;
+  padding: 22px;
+  border-radius: 8px;
+  background: white;
+  border: 1px solid #dde7e2;
+  box-shadow: 0 24px 60px rgba(23, 32, 29, 0.22);
+}
+
+@media (max-width: 980px) {
+  .posStatsGrid {
+    grid-template-columns: 1fr 1fr;
+  }
+
+  .posGrid,
+  .inspectorGrid {
+    grid-template-columns: 1fr;
+  }
+}
+
+@media (max-width: 620px) {
+  .posStatsGrid,
+  .simGrid,
+  .tokenCard {
+    grid-template-columns: 1fr;
   }
 }

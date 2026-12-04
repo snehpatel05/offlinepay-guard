@@ -34,114 +34,498 @@
           <span id="networkPill" class="pill pillActive">Online mode</span>
         </div>
         <div class="stripActions">
-          <button id="refreshBtn" class="ghostButton">Refresh</button>
-          <button id="networkBtn" class="ghostButton">Go Offline</button>
-          <button id="resetBtn" class="ghostButton dangerText">Reset</button>
+          <button id="refreshBtn" class="ghostButton" type="button">Refresh</button>
+          <button id="networkBtn" class="ghostButton" type="button">Go Offline</button>
+          <button id="resetBtn" class="ghostButton dangerText" type="button">Reset</button>
         </div>
       </section>
 
+      <nav class="tabNav" aria-label="Workspace sections">
+        <button class="tabButton tabActive" data-tab="overview" type="button">
+          <span>Terminal</span>
+        </button>
+        <button class="tabButton" data-tab="merchant" type="button">
+          <span>Merchant POS</span>
+          <span id="merchantTabBadge" class="tabCount hidden">0</span>
+        </button>
+        <button class="tabButton" data-tab="security" type="button">
+          <span>Security &amp; Keys</span>
+        </button>
+        <button class="tabButton" data-tab="risk" type="button">
+          <span>Risk &amp; Audit</span>
+        </button>
+        <button class="tabButton" data-tab="settings" type="button">
+          <span>Policy &amp; Health</span>
+        </button>
+      </nav>
+
       <div id="toast" class="toast hidden"></div>
 
-      <section class="workflowGrid">
-        <article class="panel">
-          <div class="panelHeader">
-            <div>
-              <span class="stepLabel">Act 1</span>
-              <h2>Preload Wallet</h2>
+      <!-- TAB 1: TERMINAL / OVERVIEW (Preserves original 3-Act workflow & ledgers) -->
+      <section class="tabPage" data-tab-page="overview">
+        <section class="workflowGrid">
+          <article class="panel">
+            <div class="panelHeader">
+              <div>
+                <span class="stepLabel">Act 1</span>
+                <h2>Preload Wallet</h2>
+              </div>
+              <span class="panelIcon">BANK</span>
             </div>
-            <span class="panelIcon">BANK</span>
-          </div>
-          <label for="preloadAmount">Amount</label>
-          <div class="inputWrap">
-            <span>₹</span>
-            <input id="preloadAmount" type="number" min="1" max="2000" value="1000" />
-          </div>
-          <button id="preloadBtn" class="primaryButton">Simulate Test Preload</button>
-          <div class="securityList">
-            <span>Razorpay Orders API is used when test keys exist.</span>
-            <span>Payment signature verification runs on the backend.</span>
-          </div>
-        </article>
+            <label for="preloadAmount">Amount</label>
+            <div class="inputWrap">
+              <span>₹</span>
+              <input id="preloadAmount" type="number" min="1" max="2000" value="1000" />
+            </div>
+            <div class="chipRow" aria-label="Preload presets">
+              <button class="chipButton" data-preload-preset="200" type="button">₹200</button>
+              <button class="chipButton" data-preload-preset="500" type="button">₹500</button>
+              <button class="chipButton" data-preload-preset="1000" type="button">₹1,000</button>
+              <button class="chipButton" data-preload-preset="2000" type="button">₹2,000</button>
+            </div>
+            <button id="preloadBtn" class="primaryButton" type="button">Simulate Test Preload</button>
+            <div class="securityList">
+              <span>Razorpay Orders API is used when test keys exist.</span>
+              <span>Payment signature verification runs on the backend.</span>
+            </div>
+          </article>
 
-        <article class="panel">
-          <div class="panelHeader">
-            <div>
-              <span class="stepLabel">Act 2</span>
-              <h2>Offline Handshake</h2>
+          <article class="panel">
+            <div class="panelHeader">
+              <div>
+                <span class="stepLabel">Act 2</span>
+                <h2>Offline Handshake</h2>
+              </div>
+              <span class="panelIcon">SIGN</span>
             </div>
-            <span class="panelIcon">SIGN</span>
-          </div>
-          <div class="twoInputs">
-            <div>
-              <label for="payAmount">Pay</label>
-              <div class="inputWrap">
-                <span>₹</span>
-                <input id="payAmount" type="number" min="1" max="500" value="200" />
+            <div class="twoInputs">
+              <div>
+                <label for="payAmount">Pay</label>
+                <div class="inputWrap">
+                  <span>₹</span>
+                  <input id="payAmount" type="number" min="1" max="500" value="200" />
+                </div>
+              </div>
+              <div>
+                <label for="merchantId">Merchant</label>
+                <div class="inputWrap">
+                  <input id="merchantId" value="MCH1" list="merchantSuggestions" />
+                  <datalist id="merchantSuggestions">
+                    <option value="MCH1">Campus Canteen</option>
+                    <option value="MCH2">Metro Kiosk</option>
+                    <option value="MCH3">Patel Kirana Store</option>
+                  </datalist>
+                </div>
               </div>
             </div>
-            <div>
-              <label for="merchantId">Merchant</label>
-              <div class="inputWrap">
-                <input id="merchantId" value="MCH1" />
+            <div class="chipRow" aria-label="Payment presets">
+              <button class="chipButton" data-pay-preset="50" type="button">₹50</button>
+              <button class="chipButton" data-pay-preset="100" type="button">₹100</button>
+              <button class="chipButton" data-pay-preset="200" type="button">₹200</button>
+              <button class="chipButton" data-pay-preset="450" type="button">₹450</button>
+            </div>
+            <button id="generateBtn" class="primaryButton" type="button">Generate Signed Packet</button>
+            <textarea id="packetBox" class="packetBox" placeholder="Signed packet appears here"></textarea>
+            <div class="packetActions">
+              <button id="acceptBtn" class="ghostButton" type="button">Merchant Accept</button>
+              <button id="tamperBtn" class="ghostButton dangerText" type="button">Tamper Test</button>
+              <button id="copyPacketBtn" class="ghostButton" type="button">Copy</button>
+            </div>
+          </article>
+
+          <article class="panel">
+            <div class="panelHeader">
+              <div>
+                <span class="stepLabel">Act 3</span>
+                <h2>Reconcile</h2>
+              </div>
+              <span class="panelIcon">SYNC</span>
+            </div>
+            <div class="packetVisual">
+              <div id="packetHash">Packet hash appears after generation.</div>
+            </div>
+            <button id="syncBtn" class="primaryButton" type="button">Sync Pending Ledger</button>
+            <div id="riskBox" class="riskBox hidden"></div>
+          </article>
+        </section>
+
+        <section class="ledgerGrid">
+          <article class="widePanel">
+            <div class="panelHeader">
+              <div>
+                <span class="stepLabel">Customer Device</span>
+                <h2>Local Sub-Wallet Ledger</h2>
               </div>
             </div>
-          </div>
-          <button id="generateBtn" class="primaryButton">Generate Signed Packet</button>
-          <textarea id="packetBox" class="packetBox" placeholder="Signed packet appears here"></textarea>
-          <div class="packetActions">
-            <button id="acceptBtn" class="ghostButton">Merchant Accept</button>
-            <button id="tamperBtn" class="ghostButton dangerText">Tamper Test</button>
-          </div>
-        </article>
+            <table>
+              <thead>
+                <tr><th>Txn</th><th>Direction</th><th>Status</th><th>Amount</th></tr>
+              </thead>
+              <tbody id="customerLedger"></tbody>
+            </table>
+          </article>
 
-        <article class="panel">
+          <article class="widePanel">
+            <div class="panelHeader">
+              <div>
+                <span class="stepLabel">Merchant Device</span>
+                <h2>Pending Sync Ledger</h2>
+              </div>
+            </div>
+            <table>
+              <thead>
+                <tr><th>Txn</th><th>Merchant</th><th>Status</th><th>Amount</th><th>Time</th></tr>
+              </thead>
+              <tbody id="merchantLedger"></tbody>
+            </table>
+          </article>
+        </section>
+      </section>
+
+      <!-- TAB 2: MERCHANT POS & RECEIPTS -->
+      <section class="tabPage hidden" data-tab-page="merchant">
+        <section class="posStatsGrid">
+          <article class="statCard">
+            <span class="stepLabel">Active Terminal</span>
+            <strong id="posMerchantLabel">MCH1 — Campus Canteen</strong>
+          </article>
+          <article class="statCard">
+            <span class="stepLabel">Pending Offline Volume</span>
+            <strong id="posPendingVolume">₹0</strong>
+          </article>
+          <article class="statCard">
+            <span class="stepLabel">Settled Volume</span>
+            <strong id="posSettledVolume">₹0</strong>
+          </article>
+          <article class="statCard">
+            <span class="stepLabel">Accepted Packets</span>
+            <strong id="posPacketCount">0</strong>
+          </article>
+        </section>
+
+        <section class="posGrid">
+          <article class="panel">
+            <div class="panelHeader">
+              <div>
+                <span class="stepLabel">Terminal Configuration</span>
+                <h2>Merchant Counter &amp; Receive</h2>
+              </div>
+              <span class="panelIcon">POS</span>
+            </div>
+            <label for="posMerchantSelect">Merchant Profile</label>
+            <div class="inputWrap">
+              <select id="posMerchantSelect">
+                <option value="MCH1">MCH1 — Campus Canteen (Food &amp; Beverage)</option>
+                <option value="MCH2">MCH2 — Metro Kiosk (Transit &amp; Tickets)</option>
+                <option value="MCH3">MCH3 — Patel Kirana Store (Daily Essentials)</option>
+              </select>
+            </div>
+
+            <label for="posPacketInput">Receive Customer IOU Packet</label>
+            <textarea
+              id="posPacketInput"
+              class="packetBox"
+              placeholder="Paste customer OPG1... packet or click 'Load Latest' to simulate local NFC/QR handoff"
+            ></textarea>
+
+            <div class="packetActions">
+              <button id="posLoadLatestBtn" class="ghostButton" type="button">Load Latest Packet</button>
+              <button id="posAcceptBtn" class="ghostButton" type="button">Verify &amp; Accept Offline</button>
+              <button id="posClearBtn" class="ghostButton" type="button">Clear</button>
+            </div>
+          </article>
+
+          <article class="panel">
+            <div class="panelHeader">
+              <div>
+                <span class="stepLabel">Offline Handoff</span>
+                <h2>Visual Transfer Token</h2>
+              </div>
+              <span class="panelIcon">QR</span>
+            </div>
+            <div id="posTokenPreview" class="tokenPreview">
+              <div class="tokenPlaceholder">
+                Generate an offline payment on the Terminal tab to preview the customer-to-merchant handoff token.
+              </div>
+            </div>
+            <div class="packetActions" style="margin-top: 14px;">
+              <button id="posDownloadPacketBtn" class="ghostButton" type="button">Download .opg Token</button>
+              <button id="posSyncNowBtn" class="ghostButton" type="button">Settle Pending Queue</button>
+            </div>
+          </article>
+        </section>
+
+        <article class="widePanel" style="margin-top: 18px;">
           <div class="panelHeader">
             <div>
-              <span class="stepLabel">Act 3</span>
-              <h2>Reconcile</h2>
+              <span class="stepLabel">Merchant Accounting</span>
+              <h2>Settlement &amp; Receipt Queue</h2>
             </div>
-            <span class="panelIcon">SYNC</span>
+            <div class="filterBar">
+              <select id="posStatusFilter" class="compactSelect" aria-label="Filter transactions">
+                <option value="ALL">All Statuses</option>
+                <option value="PENDING_SYNC">Pending Sync</option>
+                <option value="SYNCED">Synced</option>
+                <option value="REJECTED_SYNC">Rejected</option>
+              </select>
+              <button id="exportCsvBtn" class="ghostButton" type="button">Export CSV</button>
+            </div>
           </div>
-          <div class="packetVisual">
-            <div id="packetHash">Packet hash appears after generation.</div>
-          </div>
-          <button id="syncBtn" class="primaryButton">Sync Pending Ledger</button>
-          <div id="riskBox" class="riskBox hidden"></div>
+          <table>
+            <thead>
+              <tr>
+                <th>Txn ID</th>
+                <th>Merchant</th>
+                <th>Status</th>
+                <th>Amount</th>
+                <th>Created</th>
+                <th>Receipt</th>
+              </tr>
+            </thead>
+            <tbody id="posLedgerBody"></tbody>
+          </table>
         </article>
       </section>
 
-      <section class="ledgerGrid">
-        <article class="widePanel">
-          <div class="panelHeader">
-            <div>
-              <span class="stepLabel">Customer Device</span>
-              <h2>Local Sub-Wallet Ledger</h2>
+      <!-- TAB 3: SECURITY & KEY VAULT -->
+      <section class="tabPage hidden" data-tab-page="security">
+        <section class="posGrid">
+          <article class="panel">
+            <div class="panelHeader">
+              <div>
+                <span class="stepLabel">Web Crypto Ed25519</span>
+                <h2>Device Key Vault</h2>
+              </div>
+              <span class="panelIcon">KEY</span>
             </div>
-          </div>
-          <table>
-            <thead>
-              <tr><th>Txn</th><th>Direction</th><th>Status</th><th>Amount</th></tr>
-            </thead>
-            <tbody id="customerLedger"></tbody>
-          </table>
-        </article>
+            <div class="kvList">
+              <div><span>Key ID</span><strong id="secKeyId">—</strong></div>
+              <div><span>Algorithm</span><strong>Ed25519 (Web Crypto)</strong></div>
+              <div><span>Server Registration</span><strong id="secKeyRegStatus">Pending</strong></div>
+              <div><span>Public Key Fingerprint</span><strong id="secKeyFingerprint" class="mono">—</strong></div>
+            </div>
+            <label for="secPublicKeyPem" style="margin-top: 14px;">Public Key (SPKI PEM)</label>
+            <textarea id="secPublicKeyPem" class="packetBox" readonly></textarea>
+            <div class="packetActions">
+              <button id="copyPubKeyBtn" class="ghostButton" type="button">Copy Public Key</button>
+              <button id="rotateKeyBtn" class="ghostButton dangerText" type="button">Rotate Device Keypair</button>
+            </div>
+          </article>
 
-        <article class="widePanel">
+          <article class="panel">
+            <div class="panelHeader">
+              <div>
+                <span class="stepLabel">Real-World Threat Lab</span>
+                <h2>Offline Failure &amp; Attack Simulator</h2>
+              </div>
+              <span class="panelIcon">GUARD</span>
+            </div>
+            <p class="mutedCopy">
+              Test how OfflinePay Guard handles real-world failure modes before settlement. Uses the current packet or builds a synthetic test vector locally.
+            </p>
+            <div class="simGrid">
+              <button class="ghostButton" id="simTamperAmountBtn" type="button">1. Tamper Amount</button>
+              <button class="ghostButton" id="simExpiredBtn" type="button">2. Expired IOU</button>
+              <button class="ghostButton" id="simWrongMerchantBtn" type="button">3. Merchant Mismatch</button>
+              <button class="ghostButton" id="simReplayBtn" type="button">4. Replay Nonce</button>
+            </div>
+            <div id="simResultBox" class="simResultBox hidden"></div>
+          </article>
+        </section>
+
+        <article class="widePanel" style="margin-top: 18px;">
           <div class="panelHeader">
             <div>
-              <span class="stepLabel">Merchant Device</span>
-              <h2>Pending Sync Ledger</h2>
+              <span class="stepLabel">Deterministic Verification</span>
+              <h2>Cryptographic Packet Inspector</h2>
+            </div>
+            <button id="inspectCurrentBtn" class="ghostButton" type="button">Inspect Current Packet</button>
+          </div>
+          <label for="inspectorInput">Armored Packet (OPG1...)</label>
+          <textarea
+            id="inspectorInput"
+            class="packetBox"
+            placeholder="Paste any OPG1... packet to decode canonical JSON and verify Ed25519 signature"
+          ></textarea>
+          <div class="packetActions">
+            <button id="runInspectBtn" class="ghostButton" type="button">Verify &amp; Decode</button>
+          </div>
+          <div id="inspectorResult" class="inspectorGrid hidden">
+            <div class="inspectorCol">
+              <h3>Verification Checklist</h3>
+              <ul id="inspectorChecklist" class="checkList"></ul>
+            </div>
+            <div class="inspectorCol">
+              <h3>Decoded Canonical Payload</h3>
+              <pre id="inspectorPayload" class="codeBlock"></pre>
+            </div>
+          </div>
+        </article>
+      </section>
+
+      <!-- TAB 4: RISK & AUDIT LOG -->
+      <section class="tabPage hidden" data-tab-page="risk">
+        <section class="posGrid">
+          <article class="panel">
+            <div class="panelHeader">
+              <div>
+                <span class="stepLabel">Reconciliation Intelligence</span>
+                <h2>Latest Batch Risk Assessment</h2>
+              </div>
+              <span class="panelIcon">RISK</span>
+            </div>
+            <div id="riskDetailCard" class="riskDetailCard">
+              <p class="mutedCopy">No reconciliation batch has been analyzed yet. Sync pending transactions from Terminal or Merchant POS to generate a report.</p>
+            </div>
+          </article>
+
+          <article class="panel">
+            <div class="panelHeader">
+              <div>
+                <span class="stepLabel">Central Bank / PSP Ledger</span>
+                <h2>Verified Settlement Summary</h2>
+              </div>
+              <span class="panelIcon">CORE</span>
+            </div>
+            <div class="kvList">
+              <div><span>Central Verified Txns</span><strong id="auditCentralCount">0</strong></div>
+              <div><span>Total Settled Volume</span><strong id="auditCentralVolume">₹0</strong></div>
+              <div><span>Preload Orders</span><strong id="auditPreloadCount">0</strong></div>
+              <div><span>Recorded Audit Events</span><strong id="auditEventCount">0</strong></div>
+            </div>
+            <div class="packetActions" style="margin-top: 16px;">
+              <button id="exportAuditJsonBtn" class="ghostButton" type="button">Export Audit JSON</button>
+              <button id="exportCentralCsvBtn" class="ghostButton" type="button">Export Central CSV</button>
+            </div>
+          </article>
+        </section>
+
+        <section class="ledgerGrid">
+          <article class="widePanel">
+            <div class="panelHeader">
+              <div>
+                <span class="stepLabel">Server Source of Truth</span>
+                <h2>Central Verified Ledger</h2>
+              </div>
+            </div>
+            <table>
+              <thead>
+                <tr><th>Txn</th><th>Merchant</th><th>Amount</th><th>Packet Hash</th><th>Verified</th></tr>
+              </thead>
+              <tbody id="centralLedgerBody"></tbody>
+            </table>
+          </article>
+
+          <article class="widePanel">
+            <div class="panelHeader">
+              <div>
+                <span class="stepLabel">Batch History</span>
+                <h2>Risk Reports</h2>
+              </div>
+            </div>
+            <table>
+              <thead>
+                <tr><th>Batch</th><th>Score</th><th>Summary</th><th>Time</th></tr>
+              </thead>
+              <tbody id="riskHistoryBody"></tbody>
+            </table>
+          </article>
+        </section>
+
+        <article class="widePanel" style="margin-top: 18px;">
+          <div class="panelHeader">
+            <div>
+              <span class="stepLabel">Compliance Trail</span>
+              <h2>System Audit Log</h2>
             </div>
           </div>
           <table>
             <thead>
-              <tr><th>Txn</th><th>Merchant</th><th>Status</th><th>Amount</th><th>Time</th></tr>
+              <tr><th>Event</th><th>Actor</th><th>Summary</th><th>Time</th></tr>
             </thead>
-            <tbody id="merchantLedger"></tbody>
+            <tbody id="auditEventsBody"></tbody>
           </table>
         </article>
+      </section>
+
+      <!-- TAB 5: POLICY & HEALTH -->
+      <section class="tabPage hidden" data-tab-page="settings">
+        <section class="posGrid">
+          <article class="panel">
+            <div class="panelHeader">
+              <div>
+                <span class="stepLabel">Guardrails</span>
+                <h2>Offline Risk Policy</h2>
+              </div>
+              <span class="panelIcon">POLICY</span>
+            </div>
+            <label for="policyTxnLimit">Local Offline Per-Txn Limit (₹)</label>
+            <div class="inputWrap">
+              <span>₹</span>
+              <input id="policyTxnLimit" type="number" min="50" max="5000" value="500" />
+            </div>
+            <p class="fieldHint">Cannot exceed server-enforced ceiling (<span id="serverMaxLimitLabel">₹500</span>).</p>
+
+            <label for="policyExpiryMinutes" style="margin-top: 14px;">IOU Packet Expiry Window</label>
+            <div class="inputWrap">
+              <select id="policyExpiryMinutes">
+                <option value="5">5 minutes (High security)</option>
+                <option value="10" selected>10 minutes (Standard)</option>
+                <option value="30">30 minutes (Extended rural)</option>
+                <option value="60">60 minutes (Transit / Event)</option>
+              </select>
+            </div>
+
+            <label class="toggleRow" for="policyAutoSync">
+              <input id="policyAutoSync" type="checkbox" />
+              <span>Auto-sync pending merchant queue when returning Online</span>
+            </label>
+
+            <div class="packetActions" style="margin-top: 16px;">
+              <button id="savePolicyBtn" class="ghostButton" type="button">Save Policy</button>
+              <button id="resetPolicyBtn" class="ghostButton" type="button">Restore Defaults</button>
+            </div>
+          </article>
+
+          <article class="panel">
+            <div class="panelHeader">
+              <div>
+                <span class="stepLabel">Runtime Diagnostics</span>
+                <h2>System &amp; Integration Health</h2>
+              </div>
+              <span class="panelIcon">SYS</span>
+            </div>
+            <div class="kvList" id="diagnosticsList">
+              <div><span>API Health</span><strong id="diagApi">Checking...</strong></div>
+              <div><span>Web Crypto Ed25519</span><strong id="diagWebCrypto">—</strong></div>
+              <div><span>Browser Network</span><strong id="diagNavigatorOnline">—</strong></div>
+              <div><span>Razorpay Mode</span><strong id="diagRazorpay">—</strong></div>
+              <div><span>Gemini Risk Engine</span><strong id="diagGemini">—</strong></div>
+              <div><span>Wallet Cap</span><strong id="diagWalletCap">—</strong></div>
+            </div>
+            <div class="packetActions" style="margin-top: 16px;">
+              <button id="runHealthCheckBtn" class="ghostButton" type="button">Run Health Check</button>
+            </div>
+          </article>
+        </section>
       </section>
     </main>
+
+    <!-- RECEIPT MODAL -->
+    <div id="receiptModal" class="modalBackdrop hidden" role="dialog" aria-modal="true" aria-labelledby="receiptTitle">
+      <div class="modalCard">
+        <div class="panelHeader">
+          <div>
+            <span class="stepLabel">Cryptographic Receipt</span>
+            <h2 id="receiptTitle">Offline IOU Voucher</h2>
+          </div>
+          <button id="closeReceiptBtn" class="ghostButton" type="button">Close</button>
+        </div>
+        <div id="receiptBody" class="kvList"></div>
+        <label style="margin-top: 14px;">Packet / Reference</label>
+        <pre id="receiptPacketPreview" class="codeBlock"></pre>
+      </div>
+    </div>
 
     <script src="/app.js"></script>
   </body>

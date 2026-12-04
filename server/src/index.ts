@@ -48,6 +48,23 @@ const getPublicKeyForUser = (userId: string) => {
   return row?.public_key_pem;
 };
 
+const logAuditEvent = (
+  eventType: string,
+  actor: string,
+  summary: string,
+  details?: Record<string, unknown>
+) => {
+  db.prepare(
+    "INSERT INTO audit_events (event_type, actor, summary, details_json, created_at) VALUES (?, ?, ?, ?, ?)"
+  ).run(eventType, actor, summary, details ? JSON.stringify(details) : null, nowIso());
+};
+
+const MERCHANTS = [
+  { id: "MCH1", name: "Campus Canteen", category: "Food & Beverage", location: "Block A" },
+  { id: "MCH2", name: "Metro Kiosk", category: "Transit & Tickets", location: "Gate 2" },
+  { id: "MCH3", name: "Patel Kirana Store", category: "Daily Essentials", location: "Market Rd" }
+];
+
 const asyncHandler =
   (handler: express.RequestHandler): express.RequestHandler =>
   (req, res, next) =>
@@ -79,12 +96,17 @@ app.get("/api/config", (_req, res) => {
 app.get("/api/state", (_req, res) => {
   const wallet = getWallet();
   const customerLedger = db
-    .prepare("SELECT * FROM customer_ledger ORDER BY id DESC LIMIT 10")
+    .prepare("SELECT * FROM customer_ledger ORDER BY id DESC LIMIT 20")
     .all();
   const merchantTransactions = db
-    .prepare("SELECT * FROM merchant_transactions ORDER BY created_at DESC LIMIT 20")
+    .prepare("SELECT * FROM merchant_transactions ORDER BY created_at DESC LIMIT 40")
     .all();
-  const riskReports = db.prepare("SELECT * FROM risk_reports ORDER BY id DESC LIMIT 5").all();
+  const centralTransactions = db
+    .prepare("SELECT * FROM central_transactions ORDER BY verified_at DESC LIMIT 40")
+    .all();
+  const riskReports = db.prepare("SELECT * FROM risk_reports ORDER BY id DESC LIMIT 10").all();
+  const preloads = db.prepare("SELECT * FROM preloads ORDER BY created_at DESC LIMIT 10").all();
+  const auditEvents = db.prepare("SELECT * FROM audit_events ORDER BY id DESC LIMIT 30").all();
 
   res.json({
     wallet: {
@@ -93,11 +115,16 @@ app.get("/api/state", (_req, res) => {
       balancePaise: wallet.balance_paise,
       reservedPaise: wallet.reserved_paise,
       keyId: wallet.key_id,
+      publicKeyPem: wallet.public_key_pem,
       updatedAt: wallet.updated_at
     },
+    merchants: MERCHANTS,
     customerLedger,
     merchantTransactions,
-    riskReports
+    centralTransactions,
+    riskReports,
+    preloads,
+    auditEvents
   });
 });
 
@@ -110,8 +137,10 @@ app.post(
       DELETE FROM merchant_transactions;
       DELETE FROM central_transactions;
       DELETE FROM risk_reports;
+      DELETE FROM audit_events;
       UPDATE wallets SET balance_paise = 0, reserved_paise = 0, updated_at = '${nowIso()}' WHERE user_id = 'USER1';
     `);
+    logAuditEvent("DEMO_RESET", "OPERATOR", "Demo state and ledgers reset to zero.");
     res.json({ ok: true });
   })
 );
@@ -129,23 +158,40 @@ app.post(
   "/api/wallet/register-key",
   asyncHandler(async (req, res) => {
     const parsed = z
-      .object({ publicKeyPem: z.string().min(20).max(2000) })
+      .object({
+        publicKeyPem: z.string().min(20).max(2000),
+        keyId: z.string().min(4).max(64).optional(),
+        rotated: z.boolean().optional()
+      })
       .parse(req.body);
 
     // Sanity-check it's actually a usable Ed25519 public key before storing it.
+    let fingerprint = "";
     try {
-      crypto.createPublicKey(parsed.publicKeyPem);
+      const keyObj = crypto.createPublicKey(parsed.publicKeyPem);
+      const der = keyObj.export({ type: "spki", format: "der" });
+      fingerprint = sha256Hex(der.toString("base64")).slice(0, 16);
     } catch {
       res.status(400).json({ error: "Invalid public key format." });
       return;
     }
 
-    db.prepare("UPDATE wallets SET public_key_pem = ?, updated_at = ? WHERE user_id = ?").run(
+    const nextKeyId = parsed.keyId ?? `USER1-DEV-${fingerprint.slice(0, 6).toUpperCase()}`;
+    db.prepare("UPDATE wallets SET public_key_pem = ?, key_id = ?, updated_at = ? WHERE user_id = ?").run(
       parsed.publicKeyPem,
+      nextKeyId,
       nowIso(),
       "USER1"
     );
-    res.json({ ok: true });
+    logAuditEvent(
+      parsed.rotated ? "KEY_ROTATED" : "KEY_REGISTERED",
+      "USER1",
+      parsed.rotated
+        ? `Device Ed25519 public key rotated (${nextKeyId}).`
+        : `Device Ed25519 public key registered (${nextKeyId}).`,
+      { keyId: nextKeyId, fingerprint }
+    );
+    res.json({ ok: true, keyId: nextKeyId, fingerprint });
   })
 );
 
@@ -240,6 +286,12 @@ app.post(
       db.prepare(
         "INSERT INTO customer_ledger (txn_id, amount_paise, direction, status, payload, created_at) VALUES (?, ?, ?, ?, ?, ?)"
       ).run(`PRELOAD-${parsed.orderId}`, preload.amount_paise, "CREDIT", "SETTLED", parsed.orderId, now);
+      logAuditEvent(
+        "PRELOAD_SETTLED",
+        "USER1",
+        `Preloaded ₹${(preload.amount_paise / 100).toFixed(2)} via ${preload.source}.`,
+        { orderId: parsed.orderId, amountPaise: preload.amount_paise, source: preload.source }
+      );
       db.exec("COMMIT");
       res.json({ ok: true, addedPaise: preload.amount_paise });
     } catch (error) {
@@ -439,6 +491,7 @@ app.post(
 
     const batchId = `BATCH-${Date.now()}`;
     const rejectedSignals: string[] = [];
+    const rejectedDetails: Array<{ txnId: string; reason: string }> = [];
     let synced = 0;
 
     const wallet = getWallet();
@@ -462,6 +515,7 @@ app.post(
           packet = decodePacket(item.armored);
         } catch {
           rejectedSignals.push(`rejected:${item.txnId}:malformed`);
+          rejectedDetails.push({ txnId: item.txnId, reason: "Malformed packet" });
           continue;
         }
         const payload = packet.payload;
@@ -486,7 +540,17 @@ app.post(
         const balanceOk = runningBalance - payload.amountPaise >= 0;
 
         if (!sigValid || alreadyCentral || !withinLimit || !notExpired || !balanceOk) {
-          rejectedSignals.push(`rejected:${payload.nonce}`);
+          const reason = !sigValid
+            ? "Invalid Ed25519 signature"
+            : alreadyCentral
+              ? "Replay detected (already settled)"
+              : !withinLimit
+                ? "Exceeds offline transaction limit"
+                : !notExpired
+                  ? "Invalid expiry window"
+                  : "Insufficient confirmed wallet balance";
+          rejectedSignals.push(`rejected:${payload.nonce}:${reason}`);
+          rejectedDetails.push({ txnId: payload.nonce, reason });
           continue;
         }
 
@@ -614,12 +678,20 @@ app.post(
       "INSERT INTO risk_reports (batch_id, score, summary, raw_json, created_at) VALUES (?, ?, ?, ?, ?)"
     ).run(batchId, riskReport.score, riskReport.summary, JSON.stringify(riskReport), nowIso());
 
+    logAuditEvent(
+      "SYNC_BATCH",
+      "MERCHANT_SYNC",
+      `Batch ${batchId}: ${synced} synced, ${rejectedSignals.length} rejected (risk ${riskReport.score}/100).`,
+      { batchId, synced, rejected: rejectedSignals.length, riskScore: riskReport.score, rejectedDetails }
+    );
+
     res.json({
       ok: true,
       batchId,
       pending: parsed.packets.length + legacyPending.length,
       synced,
       rejected: rejectedSignals.length,
+      rejectedDetails,
       riskReport
     });
   })

@@ -1,29 +1,5 @@
 /* ============================================================
    OfflinePay Guard — client/static/app.js
-   FULL REPLACEMENT FILE
-
-   What changed vs the original:
-   - Added a self-contained Ed25519 module using the browser's
-     native Web Crypto API (no external library, no CDN, no new
-     npm dependency).
-   - The device generates its own keypair on first load and keeps
-     the private key ONLY in this browser (localStorage). The
-     private key is never sent anywhere.
-   - "Generate Signed Packet" (handleGenerate) now signs locally.
-     Zero network calls. Works with wifi fully off.
-   - "Merchant Accept" (handleAccept) now verifies the signature
-     locally too, so the whole Act 2 handshake is offline.
-   - A small local ledger (in localStorage) tracks the offline
-     balance and pending merchant transactions until you press
-     "Sync Pending Ledger", which is the only step that still
-     talks to the server (by design — that's the reconciliation
-     step).
-   - Everything else (preload, Razorpay checkout, network pill,
-     reset, table rendering) behaves the same as before.
-
-   Nothing here requires index.html to change. This is still a
-   plain classic script (no <script type="module">), so your
-   existing script tag keeps working as-is.
    ============================================================ */
 
 /* ---------------------------------------------------------------
@@ -32,11 +8,8 @@
 
 const DEVICE_KEY_STORAGE = "opg_device_keypair_v1";
 const LOCAL_WALLET_STORAGE = "opg_local_wallet_v1";
+const LOCAL_POLICY_STORAGE = "opg_policy_v1";
 
-// DER prefix for an Ed25519 SubjectPublicKeyInfo (SPKI) structure.
-// This matches exactly what Node's crypto.KeyObject.export({type:"spki"})
-// produces for Ed25519 keys, so the server's existing verifyPacket()
-// (which expects a PEM-wrapped SPKI key) keeps working unmodified.
 const SPKI_PREFIX = new Uint8Array([
   0x30, 0x2a, 0x30, 0x05, 0x06, 0x03, 0x2b, 0x65, 0x70, 0x03, 0x21, 0x00
 ]);
@@ -68,8 +41,6 @@ const publicKeyRawToSpkiPem = (rawPublicKeyBytes) => {
   return `-----BEGIN PUBLIC KEY-----\n${lines}\n-----END PUBLIC KEY-----\n`;
 };
 
-// Same canonical JSON algorithm as server/src/canonical.ts (canonicalJson).
-// Must stay byte-for-byte identical or signatures won't verify server-side.
 const canonicalJson = (input) => {
   if (input === null || typeof input !== "object") {
     return JSON.stringify(input);
@@ -86,7 +57,7 @@ const canonicalJson = (input) => {
 const toBase64UrlString = (str) => bytesToBase64Url(new TextEncoder().encode(str));
 const fromBase64UrlString = (value) => new TextDecoder().decode(base64UrlToBytes(value));
 
-let deviceKeyPair = null; // { privateKey: CryptoKey, publicKey: CryptoKey, publicKeyRaw: Uint8Array }
+let deviceKeyPair = null;
 
 const generateDeviceKeyPair = async () => {
   const keyPair = await crypto.subtle.generateKey({ name: "Ed25519" }, true, ["sign", "verify"]);
@@ -162,13 +133,13 @@ const decodePacket = (armored) => {
 };
 
 /* ---------------------------------------------------------------
-   SECTION 2: Local wallet / ledger state (localStorage)
+   SECTION 2: Local wallet / ledger / policy state
    --------------------------------------------------------------- */
 
 const defaultLocalState = () => ({
   balancePaise: 0,
-  pendingCustomerDebits: [], // rows for the "Local Sub-Wallet Ledger" table
-  pendingMerchantLedger: [], // rows for the "Pending Sync Ledger" table
+  pendingCustomerDebits: [],
+  pendingMerchantLedger: [],
   seenNonces: []
 });
 
@@ -184,17 +155,38 @@ const loadLocalState = () => {
 
 const saveLocalState = (state) => localStorage.setItem(LOCAL_WALLET_STORAGE, JSON.stringify(state));
 
-// Called after every successful /api/state refresh, so local balance
-// stays anchored to the server's last known truth (e.g. after preload
-// or after a sync clears pending items).
 const syncLocalBalanceFromServer = (serverBalancePaise) => {
   const state = loadLocalState();
   state.balancePaise = serverBalancePaise;
   saveLocalState(state);
 };
 
+const defaultPolicy = () => ({
+  localTxnLimitRupees: 500,
+  expiryMinutes: 10,
+  autoSyncOnReconnect: false
+});
+
+const loadPolicy = () => {
+  const raw = localStorage.getItem(LOCAL_POLICY_STORAGE);
+  if (!raw) return defaultPolicy();
+  try {
+    return { ...defaultPolicy(), ...JSON.parse(raw) };
+  } catch {
+    return defaultPolicy();
+  }
+};
+
+const savePolicy = (policy) => localStorage.setItem(LOCAL_POLICY_STORAGE, JSON.stringify(policy));
+
+const getEffectiveTxnLimitPaise = () => {
+  const serverLimit = appConfig ? appConfig.offlineTxnLimitPaise : 50000;
+  const policyLimit = Math.round(Number(loadPolicy().localTxnLimitRupees || 500) * 100);
+  return Math.max(100, Math.min(serverLimit, policyLimit));
+};
+
 /* ---------------------------------------------------------------
-   SECTION 3: Original DOM wiring (kept the same shape as before)
+   SECTION 3: DOM references & shared helpers
    --------------------------------------------------------------- */
 
 const elements = {
@@ -215,18 +207,90 @@ const elements = {
   packetBox: document.querySelector("#packetBox"),
   acceptBtn: document.querySelector("#acceptBtn"),
   tamperBtn: document.querySelector("#tamperBtn"),
+  copyPacketBtn: document.querySelector("#copyPacketBtn"),
   syncBtn: document.querySelector("#syncBtn"),
   packetHash: document.querySelector("#packetHash"),
   customerLedger: document.querySelector("#customerLedger"),
   merchantLedger: document.querySelector("#merchantLedger"),
   riskBox: document.querySelector("#riskBox"),
-  toast: document.querySelector("#toast")
+  toast: document.querySelector("#toast"),
+  merchantTabBadge: document.querySelector("#merchantTabBadge"),
+
+  // Merchant POS tab
+  posMerchantLabel: document.querySelector("#posMerchantLabel"),
+  posPendingVolume: document.querySelector("#posPendingVolume"),
+  posSettledVolume: document.querySelector("#posSettledVolume"),
+  posPacketCount: document.querySelector("#posPacketCount"),
+  posMerchantSelect: document.querySelector("#posMerchantSelect"),
+  posPacketInput: document.querySelector("#posPacketInput"),
+  posLoadLatestBtn: document.querySelector("#posLoadLatestBtn"),
+  posAcceptBtn: document.querySelector("#posAcceptBtn"),
+  posClearBtn: document.querySelector("#posClearBtn"),
+  posTokenPreview: document.querySelector("#posTokenPreview"),
+  posDownloadPacketBtn: document.querySelector("#posDownloadPacketBtn"),
+  posSyncNowBtn: document.querySelector("#posSyncNowBtn"),
+  posStatusFilter: document.querySelector("#posStatusFilter"),
+  exportCsvBtn: document.querySelector("#exportCsvBtn"),
+  posLedgerBody: document.querySelector("#posLedgerBody"),
+
+  // Security & Keys tab
+  secKeyId: document.querySelector("#secKeyId"),
+  secKeyRegStatus: document.querySelector("#secKeyRegStatus"),
+  secKeyFingerprint: document.querySelector("#secKeyFingerprint"),
+  secPublicKeyPem: document.querySelector("#secPublicKeyPem"),
+  copyPubKeyBtn: document.querySelector("#copyPubKeyBtn"),
+  rotateKeyBtn: document.querySelector("#rotateKeyBtn"),
+  simTamperAmountBtn: document.querySelector("#simTamperAmountBtn"),
+  simExpiredBtn: document.querySelector("#simExpiredBtn"),
+  simWrongMerchantBtn: document.querySelector("#simWrongMerchantBtn"),
+  simReplayBtn: document.querySelector("#simReplayBtn"),
+  simResultBox: document.querySelector("#simResultBox"),
+  inspectCurrentBtn: document.querySelector("#inspectCurrentBtn"),
+  inspectorInput: document.querySelector("#inspectorInput"),
+  runInspectBtn: document.querySelector("#runInspectBtn"),
+  inspectorResult: document.querySelector("#inspectorResult"),
+  inspectorChecklist: document.querySelector("#inspectorChecklist"),
+  inspectorPayload: document.querySelector("#inspectorPayload"),
+
+  // Risk & Audit tab
+  riskDetailCard: document.querySelector("#riskDetailCard"),
+  auditCentralCount: document.querySelector("#auditCentralCount"),
+  auditCentralVolume: document.querySelector("#auditCentralVolume"),
+  auditPreloadCount: document.querySelector("#auditPreloadCount"),
+  auditEventCount: document.querySelector("#auditEventCount"),
+  exportAuditJsonBtn: document.querySelector("#exportAuditJsonBtn"),
+  exportCentralCsvBtn: document.querySelector("#exportCentralCsvBtn"),
+  centralLedgerBody: document.querySelector("#centralLedgerBody"),
+  riskHistoryBody: document.querySelector("#riskHistoryBody"),
+  auditEventsBody: document.querySelector("#auditEventsBody"),
+
+  // Policy & Health tab
+  policyTxnLimit: document.querySelector("#policyTxnLimit"),
+  serverMaxLimitLabel: document.querySelector("#serverMaxLimitLabel"),
+  policyExpiryMinutes: document.querySelector("#policyExpiryMinutes"),
+  policyAutoSync: document.querySelector("#policyAutoSync"),
+  savePolicyBtn: document.querySelector("#savePolicyBtn"),
+  resetPolicyBtn: document.querySelector("#resetPolicyBtn"),
+  diagApi: document.querySelector("#diagApi"),
+  diagWebCrypto: document.querySelector("#diagWebCrypto"),
+  diagNavigatorOnline: document.querySelector("#diagNavigatorOnline"),
+  diagRazorpay: document.querySelector("#diagRazorpay"),
+  diagGemini: document.querySelector("#diagGemini"),
+  diagWalletCap: document.querySelector("#diagWalletCap"),
+  runHealthCheckBtn: document.querySelector("#runHealthCheckBtn"),
+
+  // Receipt Modal
+  receiptModal: document.querySelector("#receiptModal"),
+  receiptBody: document.querySelector("#receiptBody"),
+  receiptPacketPreview: document.querySelector("#receiptPacketPreview"),
+  closeReceiptBtn: document.querySelector("#closeReceiptBtn")
 };
 
 let appConfig = null;
 let appState = null;
 let isOnline = true;
 let keyRegistered = false;
+let lastGeneratedPacketHash = "";
 
 const money = (paise) =>
   new Intl.NumberFormat("en-IN", {
@@ -262,6 +326,14 @@ const setBusy = (button, busy, label) => {
   button.textContent = busy ? "Working..." : label;
 };
 
+const requireOnline = (actionName) => {
+  if (!isOnline) {
+    toast(`${actionName} requires network connectivity. Switch to Online mode first.`, "error");
+    return false;
+  }
+  return true;
+};
+
 const loadRazorpayCheckout = () =>
   new Promise((resolve) => {
     if (window.Razorpay) {
@@ -288,7 +360,7 @@ const row = (cells, colspan) => {
   const tr = document.createElement("tr");
   cells.forEach((cell) => {
     const td = document.createElement("td");
-    if (typeof cell === "object") {
+    if (typeof cell === "object" && cell !== null) {
       td.appendChild(cell);
     } else {
       td.textContent = String(cell);
@@ -301,20 +373,72 @@ const row = (cells, colspan) => {
 
 const badge = (text) => {
   const span = document.createElement("span");
-  span.className = "tableBadge";
+  const normalized = String(text).toUpperCase();
+  let variant = "";
+  if (normalized.includes("REJECT") || normalized.includes("FAIL")) variant = " danger";
+  else if (normalized.includes("PENDING") || normalized.includes("ISSUED")) variant = " pending";
+  span.className = `tableBadge${variant}`;
   span.textContent = text;
   return span;
 };
 
-// Combines server-confirmed rows (appState) with locally pending,
-// not-yet-synced rows (local storage) so both tables show the full
-// picture even while offline.
+const downloadFile = (filename, content, mimeType) => {
+  const blob = new Blob([content], { type: mimeType });
+  const url = URL.createObjectURL(blob);
+  const anchor = document.createElement("a");
+  anchor.href = url;
+  anchor.download = filename;
+  document.body.appendChild(anchor);
+  anchor.click();
+  anchor.remove();
+  URL.revokeObjectURL(url);
+};
+
+/* ---------------------------------------------------------------
+   SECTION 4: Multi-tab routing
+   --------------------------------------------------------------- */
+
+const VALID_TABS = ["overview", "merchant", "security", "risk", "settings"];
+
+const switchTab = (tabName, updateHash = true) => {
+  const target = VALID_TABS.includes(tabName) ? tabName : "overview";
+  document.querySelectorAll(".tabButton").forEach((btn) => {
+    btn.classList.toggle("tabActive", btn.dataset.tab === target);
+  });
+  document.querySelectorAll(".tabPage").forEach((page) => {
+    page.classList.toggle("hidden", page.dataset.tabPage !== target);
+  });
+  if (updateHash && window.location.hash !== `#${target}`) {
+    history.replaceState(null, "", `#${target}`);
+  }
+  if (target === "merchant") renderMerchantPos();
+  if (target === "security") renderSecurityVault();
+  if (target === "risk") renderRiskAndAudit();
+  if (target === "settings") renderPolicyAndHealth();
+};
+
+document.querySelectorAll(".tabButton").forEach((btn) => {
+  btn.addEventListener("click", () => switchTab(btn.dataset.tab));
+});
+
+window.addEventListener("hashchange", () => {
+  const hash = window.location.hash.replace("#", "");
+  if (VALID_TABS.includes(hash)) switchTab(hash, false);
+});
+
+/* ---------------------------------------------------------------
+   SECTION 5: Original Act 1, Act 2, Act 3 & Ledgers
+   --------------------------------------------------------------- */
+
 const renderLedgers = () => {
   const local = loadLocalState();
   elements.customerLedger.innerHTML = "";
   elements.merchantLedger.innerHTML = "";
 
-  const customerRows = [...local.pendingCustomerDebits, ...(appState.customerLedger || [])];
+  const serverCustomer = (appState && appState.customerLedger) || [];
+  const serverMerchant = (appState && appState.merchantTransactions) || [];
+
+  const customerRows = [...local.pendingCustomerDebits, ...serverCustomer];
   if (!customerRows.length) {
     elements.customerLedger.appendChild(row(["No local wallet entries yet."], 4));
   } else {
@@ -330,7 +454,7 @@ const renderLedgers = () => {
     });
   }
 
-  const merchantRows = [...local.pendingMerchantLedger, ...(appState.merchantTransactions || [])];
+  const merchantRows = [...local.pendingMerchantLedger, ...serverMerchant];
   if (!merchantRows.length) {
     elements.merchantLedger.appendChild(row(["No merchant packets accepted yet."], 5));
   } else {
@@ -348,10 +472,19 @@ const renderLedgers = () => {
   }
 
   const pendingLocalCount = local.pendingMerchantLedger.length;
-  const pendingServerCount = (appState.merchantTransactions || []).filter(
-    (txn) => txn.status === "PENDING_SYNC"
-  ).length;
-  elements.pendingCount.textContent = String(pendingLocalCount + pendingServerCount);
+  const pendingServerCount = serverMerchant.filter((txn) => txn.status === "PENDING_SYNC").length;
+  const totalPending = pendingLocalCount + pendingServerCount;
+  elements.pendingCount.textContent = String(totalPending);
+  elements.merchantTabBadge.textContent = String(totalPending);
+  elements.merchantTabBadge.classList.toggle("hidden", totalPending === 0);
+};
+
+const renderAllViews = () => {
+  renderLedgers();
+  renderMerchantPos();
+  renderSecurityVault();
+  renderRiskAndAudit();
+  renderPolicyAndHealth();
 };
 
 const refresh = async () => {
@@ -359,9 +492,6 @@ const refresh = async () => {
   appConfig = config;
   appState = state;
 
-  // Anchor local balance to the server's confirmed balance, then
-  // subtract anything still queued locally that the server hasn't
-  // seen yet (i.e. generated offline but not yet synced).
   const local = loadLocalState();
   const stillPendingDebit = local.pendingCustomerDebits.reduce(
     (sum, entry) => sum + Number(entry.amount_paise || 0),
@@ -370,35 +500,45 @@ const refresh = async () => {
   syncLocalBalanceFromServer(state.wallet.balancePaise - stillPendingDebit);
 
   elements.walletBalance.textContent = money(loadLocalState().balancePaise);
-  elements.offlineLimit.textContent = money(config.offlineTxnLimitPaise);
+  elements.offlineLimit.textContent = money(getEffectiveTxnLimitPaise());
   elements.razorpayPill.textContent = config.hasRazorpayKeys ? "Razorpay ready" : "Razorpay demo";
   elements.razorpayPill.classList.toggle("pillActive", config.hasRazorpayKeys);
   elements.aiPill.textContent = config.hasGeminiKey ? "AI Gemini" : "AI heuristic";
   elements.aiPill.classList.toggle("pillActive", config.hasGeminiKey);
   elements.preloadBtn.textContent = config.hasRazorpayKeys ? "Open Razorpay Checkout" : "Simulate Test Preload";
-  renderLedgers();
 
-  if (!keyRegistered) {
+  if (!keyRegistered && deviceKeyPair) {
     try {
       const pem = publicKeyRawToSpkiPem(deviceKeyPair.publicKeyRaw);
-      await postJson("/api/wallet/register-key", { publicKeyPem: pem });
+      const res = await postJson("/api/wallet/register-key", { publicKeyPem: pem });
+      if (res.keyId && appState.wallet) appState.wallet.keyId = res.keyId;
       keyRegistered = true;
     } catch (err) {
-      // Non-fatal: if this fails (e.g. genuinely offline on first load),
-      // it will just retry on the next refresh().
       console.warn("Device key registration will retry on next refresh:", err);
     }
   }
+
+  renderAllViews();
 };
 
-const setNetwork = () => {
+const setNetwork = async () => {
   isOnline = !isOnline;
   elements.networkPill.textContent = isOnline ? "Online mode" : "Offline mode";
   elements.networkBtn.textContent = isOnline ? "Go Offline" : "Go Online";
   elements.networkPill.classList.toggle("pillActive", isOnline);
+
+  if (isOnline && loadPolicy().autoSyncOnReconnect) {
+    const local = loadLocalState();
+    if (local.pendingMerchantLedger.length > 0) {
+      toast("Back online — auto-syncing pending merchant queue...", "info");
+      await handleSync();
+    }
+  }
+  renderPolicyAndHealth();
 };
 
 const handlePreload = async () => {
+  if (!requireOnline("Wallet preload")) return;
   setBusy(elements.preloadBtn, true, "");
   try {
     const amountRupees = Number(elements.preloadAmount.value);
@@ -444,35 +584,33 @@ const handlePreload = async () => {
   }
 };
 
-/* ---------------------------------------------------------------
-   SECTION 4: Act 2 — fully offline generate / accept / tamper
-   --------------------------------------------------------------- */
-
 const handleGenerate = async () => {
   setBusy(elements.generateBtn, true, "");
   try {
     if (!deviceKeyPair) throw new Error("Device key not ready yet, try again in a moment.");
 
     const amountPaise = Math.round(Number(elements.payAmount.value) * 100);
-    const merchantId = elements.merchantId.value.toUpperCase();
+    const merchantId = elements.merchantId.value.trim().toUpperCase() || "MCH1";
     const local = loadLocalState();
+    const effectiveLimit = getEffectiveTxnLimitPaise();
 
     if (!amountPaise || amountPaise <= 0) throw new Error("Enter a valid amount.");
-    if (amountPaise > appConfig.offlineTxnLimitPaise) {
-      throw new Error(`Exceeds ₹${appConfig.offlineTxnLimitPaise / 100} offline limit.`);
+    if (amountPaise > effectiveLimit) {
+      throw new Error(`Exceeds ₹${effectiveLimit / 100} offline limit.`);
     }
     if (amountPaise > local.balancePaise) {
       throw new Error("Insufficient offline sub-wallet balance.");
     }
 
+    const expiryMinutes = Number(loadPolicy().expiryMinutes || 10);
     const issuedAt = new Date();
-    const expiresAt = new Date(issuedAt.getTime() + 10 * 60 * 1000);
+    const expiresAt = new Date(issuedAt.getTime() + expiryMinutes * 60 * 1000);
     const nonce = crypto.randomUUID();
 
     const payload = {
       type: "OFFLINE_IOU",
       version: 1,
-      userId: appState.wallet.userId,
+      userId: (appState && appState.wallet && appState.wallet.userId) || "USER1",
       merchantId,
       amountPaise,
       currency: "INR",
@@ -480,13 +618,14 @@ const handleGenerate = async () => {
       issuedAt: issuedAt.toISOString(),
       expiresAt: expiresAt.toISOString(),
       previousBalancePaise: local.balancePaise,
-      keyId: appState.wallet.keyId
+      keyId: (appState && appState.wallet && appState.wallet.keyId) || "USER1-DEVICE-ED25519"
     };
 
     const signature = await signPayloadLocally(payload);
     const packet = { payload, signature, algorithm: "Ed25519" };
     const armored = encodePacket(packet);
     const packetHash = await sha256Hex(armored);
+    lastGeneratedPacketHash = packetHash;
 
     local.balancePaise -= amountPaise;
     local.pendingCustomerDebits.push({
@@ -498,10 +637,10 @@ const handleGenerate = async () => {
     saveLocalState(local);
 
     elements.packetBox.value = armored;
-    elements.packetHash.textContent = `Packet hash ${packetHash.slice(0, 32)}...`;
+    elements.packetHash.textContent = `${money(amountPaise)} → ${merchantId} · Expires ${formatTime(expiresAt)} · Hash ${packetHash.slice(0, 20)}...`;
     elements.walletBalance.textContent = money(local.balancePaise);
     toast("Offline signed payment packet generated — no network used.", "success");
-    renderLedgers();
+    renderAllViews();
   } catch (error) {
     toast(error.message, "error");
   } finally {
@@ -509,57 +648,62 @@ const handleGenerate = async () => {
   }
 };
 
+const verifyAndAcceptPacket = async (armoredRaw, merchantIdRaw) => {
+  const armored = armoredRaw.trim();
+  if (!armored) throw new Error("No packet to accept.");
+
+  const merchantId = merchantIdRaw.trim().toUpperCase() || "MCH1";
+  let packet;
+  try {
+    packet = decodePacket(armored);
+  } catch {
+    throw new Error("Malformed offline packet.");
+  }
+
+  const payload = packet.payload;
+  if (!payload || payload.type !== "OFFLINE_IOU" || payload.currency !== "INR") {
+    throw new Error("Unsupported payment payload.");
+  }
+  const serverLimit = appConfig ? appConfig.offlineTxnLimitPaise : 50000;
+  if (payload.amountPaise > serverLimit) {
+    throw new Error("Exceeds offline transaction limit.");
+  }
+  if (payload.merchantId !== merchantId) {
+    throw new Error(`Merchant mismatch. Packet is payable to ${payload.merchantId}, not ${merchantId}.`);
+  }
+  if (Date.parse(payload.expiresAt) < Date.now()) {
+    throw new Error("Expired offline packet.");
+  }
+
+  const local = loadLocalState();
+  if (local.seenNonces.includes(payload.nonce)) {
+    throw new Error("Duplicate transaction. Replay attack blocked.");
+  }
+
+  const validSignature = await verifyPacketLocally(packet);
+  if (!validSignature) {
+    throw new Error("Data tampered. Signature validation failed.");
+  }
+
+  local.seenNonces.push(payload.nonce);
+  local.pendingMerchantLedger.push({
+    txn_id: payload.nonce,
+    merchant_id: payload.merchantId,
+    amount_paise: payload.amountPaise,
+    status: "PENDING_SYNC",
+    created_at: new Date().toISOString(),
+    packet: armored
+  });
+  saveLocalState(local);
+  return payload;
+};
+
 const handleAccept = async () => {
   setBusy(elements.acceptBtn, true, "");
   try {
-    const armored = elements.packetBox.value.trim();
-    if (!armored) throw new Error("No packet to accept.");
-
-    const merchantId = elements.merchantId.value.toUpperCase();
-    let packet;
-    try {
-      packet = decodePacket(armored);
-    } catch {
-      throw new Error("Malformed offline packet.");
-    }
-
-    const payload = packet.payload;
-    if (payload.type !== "OFFLINE_IOU" || payload.currency !== "INR") {
-      throw new Error("Unsupported payment payload.");
-    }
-    if (payload.amountPaise > appConfig.offlineTxnLimitPaise) {
-      throw new Error("Exceeds offline transaction limit.");
-    }
-    if (payload.merchantId !== merchantId) {
-      throw new Error("Merchant mismatch. Packet is not payable to this merchant.");
-    }
-    if (Date.parse(payload.expiresAt) < Date.now()) {
-      throw new Error("Expired offline packet.");
-    }
-
-    const local = loadLocalState();
-    if (local.seenNonces.includes(payload.nonce)) {
-      throw new Error("Duplicate transaction. Replay attack blocked.");
-    }
-
-    const validSignature = await verifyPacketLocally(packet);
-    if (!validSignature) {
-      throw new Error("Data tampered. Signature validation failed.");
-    }
-
-    local.seenNonces.push(payload.nonce);
-    local.pendingMerchantLedger.push({
-      txn_id: payload.nonce,
-      merchant_id: payload.merchantId,
-      amount_paise: payload.amountPaise,
-      status: "PENDING_SYNC",
-      created_at: new Date().toISOString(),
-      packet: armored
-    });
-    saveLocalState(local);
-
+    await verifyAndAcceptPacket(elements.packetBox.value, elements.merchantId.value);
     toast("Merchant verified signature locally and queued for sync.", "success");
-    renderLedgers();
+    renderAllViews();
   } catch (error) {
     toast(error.message, "error");
   } finally {
@@ -574,10 +718,6 @@ const handleTamper = () => {
   elements.packetBox.value = `${packet.slice(0, index)}A${packet.slice(index + 1)}`;
   toast("Packet changed. Accepting it should now fail signature validation.", "info");
 };
-
-/* ---------------------------------------------------------------
-   SECTION 5: Act 3 — reconciliation (the one step that needs network)
-   --------------------------------------------------------------- */
 
 const renderRisk = (report) => {
   elements.riskBox.classList.remove("hidden");
@@ -594,7 +734,7 @@ const renderRisk = (report) => {
   summary.textContent = report.summary;
   elements.riskBox.append(scoreLine, summary);
 
-  report.findings.slice(0, 3).forEach((finding) => {
+  (report.findings || []).slice(0, 3).forEach((finding) => {
     const small = document.createElement("small");
     small.textContent = finding;
     elements.riskBox.appendChild(small);
@@ -602,6 +742,7 @@ const renderRisk = (report) => {
 };
 
 const handleSync = async () => {
+  if (!requireOnline("Ledger reconciliation")) return;
   setBusy(elements.syncBtn, true, "");
   try {
     const local = loadLocalState();
@@ -613,15 +754,16 @@ const handleSync = async () => {
     const result = await postJson("/api/sync/merchant", { packets });
     renderRisk(result.riskReport);
 
-    // Clear what the server confirmed as synced or rejected — both
-    // outcomes are now recorded server-side, so drop the local copies
-    // (server's ledger, pulled in by refresh(), becomes the source of truth).
     local.pendingMerchantLedger = [];
     local.pendingCustomerDebits = [];
     local.seenNonces = [];
     saveLocalState(local);
 
-    toast(`${result.synced} transaction(s) synced in ${result.batchId}.`, "success");
+    if (result.rejected > 0) {
+      toast(`${result.synced} synced, ${result.rejected} rejected in ${result.batchId}.`, "error");
+    } else {
+      toast(`${result.synced} transaction(s) synced in ${result.batchId}.`, "success");
+    }
     await refresh();
   } catch (error) {
     toast(error.message, "error");
@@ -631,17 +773,435 @@ const handleSync = async () => {
 };
 
 /* ---------------------------------------------------------------
-   SECTION 6: Wiring + boot
+   SECTION 6: Merchant POS & Receipts tab
+   --------------------------------------------------------------- */
+
+const getMerchantName = (id) => {
+  const list = (appState && appState.merchants) || [
+    { id: "MCH1", name: "Campus Canteen" },
+    { id: "MCH2", name: "Metro Kiosk" },
+    { id: "MCH3", name: "Patel Kirana Store" }
+  ];
+  const found = list.find((m) => m.id === id);
+  return found ? `${found.id} — ${found.name}` : id;
+};
+
+const renderTokenMatrix = async (armored) => {
+  elements.posTokenPreview.innerHTML = "";
+  if (!armored || !armored.startsWith("OPG1.")) {
+    const div = document.createElement("div");
+    div.className = "tokenPlaceholder";
+    div.textContent =
+      "Generate an offline payment on the Terminal tab to preview the customer-to-merchant handoff token.";
+    elements.posTokenPreview.appendChild(div);
+    return;
+  }
+
+  let packet;
+  try {
+    packet = decodePacket(armored);
+  } catch {
+    return;
+  }
+
+  const hash = await sha256Hex(armored);
+  const card = document.createElement("div");
+  card.className = "tokenCard";
+
+  const matrix = document.createElement("div");
+  matrix.className = "tokenMatrix";
+  for (let i = 0; i < 81; i++) {
+    const cell = document.createElement("div");
+    const byteVal = parseInt(hash.slice((i * 2) % 60, (i * 2) % 60 + 2), 16);
+    const isCorner = (i < 3 || (i >= 6 && i < 9) || i >= 72 && i < 75);
+    cell.className = `tokenCell${isCorner || byteVal % 2 === 0 ? " on" : ""}`;
+    matrix.appendChild(cell);
+  }
+
+  const meta = document.createElement("div");
+  meta.className = "tokenMeta";
+  const rows = [
+    ["Amount", money(packet.payload.amountPaise)],
+    ["Payee", packet.payload.merchantId],
+    ["Nonce", `${packet.payload.nonce.slice(0, 12)}...`],
+    ["Expires", formatTime(packet.payload.expiresAt)],
+    ["Hash", `${hash.slice(0, 14)}...`]
+  ];
+  rows.forEach(([k, v]) => {
+    const line = document.createElement("div");
+    const s = document.createElement("span");
+    const b = document.createElement("strong");
+    s.textContent = k;
+    b.textContent = v;
+    line.append(s, b);
+    meta.appendChild(line);
+  });
+
+  card.append(matrix, meta);
+  elements.posTokenPreview.appendChild(card);
+};
+
+const openReceiptModal = (entry) => {
+  elements.receiptBody.innerHTML = "";
+  const pairs = [
+    ["Transaction ID", entry.txn_id],
+    ["Merchant", getMerchantName(entry.merchant_id)],
+    ["Amount", money(Number(entry.amount_paise))],
+    ["Status", entry.status],
+    ["Created", formatTime(entry.created_at) || "—"],
+    ["Synced", entry.synced_at ? formatTime(entry.synced_at) : "Pending"]
+  ];
+  pairs.forEach(([k, v]) => {
+    const div = document.createElement("div");
+    const s = document.createElement("span");
+    const b = document.createElement("strong");
+    s.textContent = k;
+    b.textContent = v;
+    div.append(s, b);
+    elements.receiptBody.appendChild(div);
+  });
+  elements.receiptPacketPreview.textContent = entry.packet || "Packet archived on server.";
+  elements.receiptModal.classList.remove("hidden");
+};
+
+const renderMerchantPos = () => {
+  const activeMerchant = elements.posMerchantSelect.value || "MCH1";
+  elements.posMerchantLabel.textContent = getMerchantName(activeMerchant);
+
+  const local = loadLocalState();
+  const serverMerchant = (appState && appState.merchantTransactions) || [];
+  const allRows = [...local.pendingMerchantLedger, ...serverMerchant];
+
+  const pendingVol = allRows
+    .filter((r) => r.status === "PENDING_SYNC")
+    .reduce((sum, r) => sum + Number(r.amount_paise || 0), 0);
+  const settledVol = allRows
+    .filter((r) => r.status === "SYNCED")
+    .reduce((sum, r) => sum + Number(r.amount_paise || 0), 0);
+
+  elements.posPendingVolume.textContent = money(pendingVol);
+  elements.posSettledVolume.textContent = money(settledVol);
+  elements.posPacketCount.textContent = String(allRows.length);
+
+  const filter = elements.posStatusFilter.value || "ALL";
+  const filtered = filter === "ALL" ? allRows : allRows.filter((r) => r.status === filter);
+
+  elements.posLedgerBody.innerHTML = "";
+  if (!filtered.length) {
+    elements.posLedgerBody.appendChild(row(["No merchant transactions match this filter."], 6));
+  } else {
+    filtered.forEach((entry) => {
+      const btn = document.createElement("button");
+      btn.type = "button";
+      btn.className = "tableLinkBtn";
+      btn.textContent = "Receipt";
+      btn.addEventListener("click", () => openReceiptModal(entry));
+
+      elements.posLedgerBody.appendChild(
+        row([
+          String(entry.txn_id).slice(0, 16),
+          entry.merchant_id,
+          badge(entry.status),
+          money(Number(entry.amount_paise)),
+          formatTime(entry.created_at),
+          btn
+        ])
+      );
+    });
+  }
+
+  renderTokenMatrix(elements.packetBox.value.trim());
+};
+
+/* ---------------------------------------------------------------
+   SECTION 7: Security & Key Vault tab
+   --------------------------------------------------------------- */
+
+const renderSecurityVault = async () => {
+  if (!deviceKeyPair) return;
+  const pem = publicKeyRawToSpkiPem(deviceKeyPair.publicKeyRaw);
+  const fp = await sha256Hex(pem);
+  elements.secKeyId.textContent = (appState && appState.wallet && appState.wallet.keyId) || "USER1-DEVICE-ED25519";
+  elements.secKeyRegStatus.textContent = keyRegistered ? "Verified on Server" : "Local Only (Pending Sync)";
+  elements.secKeyFingerprint.textContent = fp.slice(0, 24).toUpperCase();
+  elements.secPublicKeyPem.value = pem;
+};
+
+const runPacketInspection = async (armoredRaw) => {
+  const armored = armoredRaw.trim();
+  if (!armored) {
+    toast("Paste an OPG1... packet to inspect.", "info");
+    return;
+  }
+
+  elements.inspectorResult.classList.remove("hidden");
+  elements.inspectorChecklist.innerHTML = "";
+  elements.inspectorPayload.textContent = "";
+
+  const addCheck = (label, pass, detail) => {
+    const li = document.createElement("li");
+    const left = document.createElement("span");
+    const right = document.createElement("span");
+    left.textContent = detail ? `${label} (${detail})` : label;
+    right.className = pass ? "checkPass" : "checkFail";
+    right.textContent = pass ? "PASS" : "FAIL";
+    li.append(left, right);
+    elements.inspectorChecklist.appendChild(li);
+  };
+
+  let packet;
+  try {
+    packet = decodePacket(armored);
+    addCheck("OPG1 Armor Format", true);
+  } catch (err) {
+    addCheck("OPG1 Armor Format", false, err.message);
+    return;
+  }
+
+  const payload = packet.payload || {};
+  const sigValid = await verifyPacketLocally(packet);
+  const withinLimit = Number(payload.amountPaise) <= (appConfig ? appConfig.offlineTxnLimitPaise : 50000);
+  const notExpired = Date.parse(payload.expiresAt) >= Date.now();
+  const local = loadLocalState();
+  const notReplayed = !local.seenNonces.includes(payload.nonce);
+
+  addCheck("Ed25519 Signature", sigValid);
+  addCheck("Offline Limit", withinLimit, money(Number(payload.amountPaise || 0)));
+  addCheck("Expiry Window", notExpired, formatTime(payload.expiresAt));
+  addCheck("Nonce Replay Check", notReplayed);
+
+  elements.inspectorPayload.textContent = JSON.stringify(packet, null, 2);
+};
+
+const runThreatSimulation = async (mode) => {
+  if (!deviceKeyPair) return;
+  let sampleArmored = elements.packetBox.value.trim();
+
+  if (!sampleArmored) {
+    const issued = new Date();
+    const payload = {
+      type: "OFFLINE_IOU",
+      version: 1,
+      userId: "USER1",
+      merchantId: "MCH1",
+      amountPaise: 15000,
+      currency: "INR",
+      nonce: crypto.randomUUID(),
+      issuedAt: issued.toISOString(),
+      expiresAt: new Date(issued.getTime() + 10 * 60 * 1000).toISOString(),
+      previousBalancePaise: 50000,
+      keyId: (appState && appState.wallet && appState.wallet.keyId) || "USER1-DEVICE-ED25519"
+    };
+    const signature = await signPayloadLocally(payload);
+    sampleArmored = encodePacket({ payload, signature, algorithm: "Ed25519" });
+  }
+
+  const packet = decodePacket(sampleArmored);
+  let testPacket = JSON.parse(JSON.stringify(packet));
+  let expectedMerchant = packet.payload.merchantId;
+
+  if (mode === "tamper") {
+    testPacket.payload.amountPaise = packet.payload.amountPaise + 10000;
+  } else if (mode === "expired") {
+    testPacket.payload.expiresAt = new Date(Date.now() - 60 * 1000).toISOString();
+    testPacket.signature = await signPayloadLocally(testPacket.payload);
+  } else if (mode === "merchant") {
+    expectedMerchant = packet.payload.merchantId === "MCH1" ? "MCH2" : "MCH1";
+  } else if (mode === "replay") {
+    const local = loadLocalState();
+    if (!local.seenNonces.includes(testPacket.payload.nonce)) {
+      local.seenNonces.push(testPacket.payload.nonce);
+      saveLocalState(local);
+    }
+  }
+
+  const testArmored = encodePacket(testPacket);
+  elements.inspectorInput.value = testArmored;
+
+  let outcome = "Accepted";
+  let blocked = false;
+  try {
+    await verifyAndAcceptPacket(testArmored, expectedMerchant);
+  } catch (err) {
+    outcome = err.message;
+    blocked = true;
+  }
+
+  elements.simResultBox.classList.remove("hidden");
+  elements.simResultBox.classList.toggle("blocked", blocked);
+  elements.simResultBox.textContent = blocked
+    ? `Blocked by OfflinePay Guard: ${outcome}`
+    : `Unexpectedly accepted: ${outcome}`;
+  await runPacketInspection(testArmored);
+};
+
+/* ---------------------------------------------------------------
+   SECTION 8: Risk & Audit Log tab
+   --------------------------------------------------------------- */
+
+const renderRiskAndAudit = () => {
+  const reports = (appState && appState.riskReports) || [];
+  const central = (appState && appState.centralTransactions) || [];
+  const preloads = (appState && appState.preloads) || [];
+  const auditEvents = (appState && appState.auditEvents) || [];
+
+  elements.auditCentralCount.textContent = String(central.length);
+  const centralVol = central.reduce((sum, t) => sum + Number(t.amount_paise || 0), 0);
+  elements.auditCentralVolume.textContent = money(centralVol);
+  elements.auditPreloadCount.textContent = String(preloads.length);
+  elements.auditEventCount.textContent = String(auditEvents.length);
+
+  // Latest risk report detail
+  elements.riskDetailCard.innerHTML = "";
+  if (!reports.length) {
+    const p = document.createElement("p");
+    p.className = "mutedCopy";
+    p.textContent =
+      "No reconciliation batch has been analyzed yet. Sync pending transactions from Terminal or Merchant POS to generate a report.";
+    elements.riskDetailCard.appendChild(p);
+  } else {
+    const latest = reports[0];
+    let parsed = {};
+    try {
+      parsed = JSON.parse(latest.raw_json || "{}");
+    } catch {
+      parsed = {};
+    }
+    const score = Number(latest.score || 0);
+    const tier = score >= 60 ? "high" : score >= 30 ? "medium" : "low";
+
+    const top = document.createElement("div");
+    top.className = "kvList";
+    const r1 = document.createElement("div");
+    r1.innerHTML = `<span>Batch ID</span><strong>${latest.batch_id}</strong>`;
+    const r2 = document.createElement("div");
+    r2.innerHTML = `<span>Risk Score</span><strong>${score}/100 (${tier.toUpperCase()})</strong>`;
+    const r3 = document.createElement("div");
+    r3.innerHTML = `<span>Model</span><strong>${parsed.model || "heuristic"}</strong>`;
+    top.append(r1, r2, r3);
+
+    const meter = document.createElement("div");
+    meter.className = "riskMeterTrack";
+    const fill = document.createElement("div");
+    fill.className = `riskMeterFill ${tier}`;
+    fill.style.width = `${Math.max(4, score)}%`;
+    meter.appendChild(fill);
+
+    const summary = document.createElement("p");
+    summary.className = "mutedCopy";
+    summary.textContent = latest.summary;
+
+    elements.riskDetailCard.append(top, meter, summary);
+
+    if (Array.isArray(parsed.findings) && parsed.findings.length) {
+      const list = document.createElement("ul");
+      list.className = "checkList";
+      parsed.findings.forEach((f) => {
+        const li = document.createElement("li");
+        li.textContent = String(f);
+        list.appendChild(li);
+      });
+      elements.riskDetailCard.appendChild(list);
+    }
+  }
+
+  // Central ledger table
+  elements.centralLedgerBody.innerHTML = "";
+  if (!central.length) {
+    elements.centralLedgerBody.appendChild(row(["No centrally verified transactions yet."], 5));
+  } else {
+    central.forEach((t) => {
+      elements.centralLedgerBody.appendChild(
+        row([
+          String(t.txn_id).slice(0, 16),
+          t.merchant_id,
+          money(Number(t.amount_paise)),
+          String(t.packet_hash).slice(0, 14) + "...",
+          formatTime(t.verified_at)
+        ])
+      );
+    });
+  }
+
+  // Risk history table
+  elements.riskHistoryBody.innerHTML = "";
+  if (!reports.length) {
+    elements.riskHistoryBody.appendChild(row(["No risk reports recorded yet."], 4));
+  } else {
+    reports.forEach((r) => {
+      elements.riskHistoryBody.appendChild(
+        row([r.batch_id, badge(`${r.score}/100`), r.summary, formatTime(r.created_at)])
+      );
+    });
+  }
+
+  // Audit events table
+  elements.auditEventsBody.innerHTML = "";
+  if (!auditEvents.length) {
+    elements.auditEventsBody.appendChild(row(["No audit events recorded yet."], 4));
+  } else {
+    auditEvents.forEach((ev) => {
+      elements.auditEventsBody.appendChild(
+        row([badge(ev.event_type), ev.actor, ev.summary, formatTime(ev.created_at)])
+      );
+    });
+  }
+};
+
+/* ---------------------------------------------------------------
+   SECTION 9: Policy & Health tab
+   --------------------------------------------------------------- */
+
+const renderPolicyAndHealth = () => {
+  const policy = loadPolicy();
+  const serverMaxRupees = appConfig ? appConfig.offlineTxnLimitPaise / 100 : 500;
+  elements.serverMaxLimitLabel.textContent = `₹${serverMaxRupees}`;
+  elements.policyTxnLimit.max = String(serverMaxRupees);
+  elements.policyTxnLimit.value = String(Math.min(policy.localTxnLimitRupees, serverMaxRupees));
+  elements.policyExpiryMinutes.value = String(policy.expiryMinutes);
+  elements.policyAutoSync.checked = Boolean(policy.autoSyncOnReconnect);
+
+  elements.diagWebCrypto.textContent = window.crypto && window.crypto.subtle ? "Supported (Ed25519)" : "Unavailable";
+  elements.diagNavigatorOnline.textContent = navigator.onLine ? "Browser Online" : "Browser Offline";
+  elements.diagRazorpay.textContent = appConfig && appConfig.hasRazorpayKeys ? "Test Mode Configured" : "Simulated Demo";
+  elements.diagGemini.textContent = appConfig && appConfig.hasGeminiKey ? "Gemini API Configured" : "Local Heuristic Fallback";
+  elements.diagWalletCap.textContent = appConfig ? money(appConfig.offlineWalletCapPaise) : "₹2,000";
+};
+
+const runHealthCheck = async () => {
+  try {
+    const res = await api("/api/health");
+    elements.diagApi.textContent = res.ok ? `Healthy (${formatTime(res.time)})` : "Degraded";
+    toast("Backend health check passed.", "success");
+  } catch (err) {
+    elements.diagApi.textContent = "Unreachable";
+    toast(err.message, "error");
+  }
+};
+
+/* ---------------------------------------------------------------
+   SECTION 10: Wiring + boot
    --------------------------------------------------------------- */
 
 elements.networkBtn.addEventListener("click", setNetwork);
-elements.refreshBtn.addEventListener("click", () => refresh().catch((error) => toast(error.message, "error")));
+elements.refreshBtn.addEventListener("click", () => {
+  if (!requireOnline("Refresh")) return;
+  refresh().catch((error) => toast(error.message, "error"));
+});
 elements.preloadBtn.addEventListener("click", handlePreload);
 elements.generateBtn.addEventListener("click", handleGenerate);
 elements.acceptBtn.addEventListener("click", handleAccept);
 elements.tamperBtn.addEventListener("click", handleTamper);
+elements.copyPacketBtn.addEventListener("click", async () => {
+  const val = elements.packetBox.value.trim();
+  if (!val) return toast("No packet to copy.", "info");
+  await navigator.clipboard.writeText(val);
+  toast("Signed packet copied to clipboard.", "info");
+});
 elements.syncBtn.addEventListener("click", handleSync);
+
 elements.resetBtn.addEventListener("click", async () => {
+  if (!requireOnline("Demo reset")) return;
   await api("/api/demo/reset", { method: "POST" });
   localStorage.removeItem(LOCAL_WALLET_STORAGE);
   elements.packetBox.value = "";
@@ -651,12 +1211,153 @@ elements.resetBtn.addEventListener("click", async () => {
   await refresh();
 });
 
+// Preset chips
+document.querySelectorAll("[data-preload-preset]").forEach((btn) => {
+  btn.addEventListener("click", () => {
+    elements.preloadAmount.value = btn.dataset.preloadPreset;
+  });
+});
+document.querySelectorAll("[data-pay-preset]").forEach((btn) => {
+  btn.addEventListener("click", () => {
+    elements.payAmount.value = btn.dataset.payPreset;
+  });
+});
+
+// Merchant POS wiring
+elements.posMerchantSelect.addEventListener("change", () => {
+  elements.merchantId.value = elements.posMerchantSelect.value;
+  renderMerchantPos();
+});
+elements.posStatusFilter.addEventListener("change", renderMerchantPos);
+elements.posLoadLatestBtn.addEventListener("click", () => {
+  const latest = elements.packetBox.value.trim();
+  if (!latest) return toast("No packet generated yet on the Terminal tab.", "info");
+  elements.posPacketInput.value = latest;
+});
+elements.posClearBtn.addEventListener("click", () => {
+  elements.posPacketInput.value = "";
+});
+elements.posAcceptBtn.addEventListener("click", async () => {
+  try {
+    await verifyAndAcceptPacket(elements.posPacketInput.value, elements.posMerchantSelect.value);
+    toast("POS verified signature offline and queued for settlement.", "success");
+    renderAllViews();
+  } catch (err) {
+    toast(err.message, "error");
+  }
+});
+elements.posDownloadPacketBtn.addEventListener("click", () => {
+  const val = elements.packetBox.value.trim();
+  if (!val) return toast("Generate a packet first.", "info");
+  downloadFile(`offlinepay-${Date.now()}.opg`, val, "text/plain");
+});
+elements.posSyncNowBtn.addEventListener("click", handleSync);
+elements.exportCsvBtn.addEventListener("click", () => {
+  const local = loadLocalState();
+  const serverMerchant = (appState && appState.merchantTransactions) || [];
+  const rows = [...local.pendingMerchantLedger, ...serverMerchant];
+  const csv = [
+    "txn_id,merchant_id,amount_paise,status,created_at",
+    ...rows.map((r) => `${r.txn_id},${r.merchant_id},${r.amount_paise},${r.status},${r.created_at || ""}`)
+  ].join("\n");
+  downloadFile(`merchant-settlement-${Date.now()}.csv`, csv, "text/csv");
+  toast("Merchant settlement CSV exported.", "success");
+});
+
+// Security & Keys wiring
+elements.copyPubKeyBtn.addEventListener("click", async () => {
+  if (!elements.secPublicKeyPem.value) return;
+  await navigator.clipboard.writeText(elements.secPublicKeyPem.value);
+  toast("Public key PEM copied.", "info");
+});
+elements.rotateKeyBtn.addEventListener("click", async () => {
+  if (!requireOnline("Key rotation")) return;
+  try {
+    deviceKeyPair = await generateDeviceKeyPair();
+    const pem = publicKeyRawToSpkiPem(deviceKeyPair.publicKeyRaw);
+    const res = await postJson("/api/wallet/register-key", { publicKeyPem: pem, rotated: true });
+    keyRegistered = true;
+    toast(`Device Ed25519 keypair rotated (${res.keyId}).`, "success");
+    await refresh();
+  } catch (err) {
+    toast(err.message, "error");
+  }
+});
+elements.inspectCurrentBtn.addEventListener("click", () => {
+  const val = elements.packetBox.value.trim();
+  if (!val) return toast("Generate a packet first.", "info");
+  elements.inspectorInput.value = val;
+  runPacketInspection(val);
+});
+elements.runInspectBtn.addEventListener("click", () => runPacketInspection(elements.inspectorInput.value));
+elements.simTamperAmountBtn.addEventListener("click", () => runThreatSimulation("tamper"));
+elements.simExpiredBtn.addEventListener("click", () => runThreatSimulation("expired"));
+elements.simWrongMerchantBtn.addEventListener("click", () => runThreatSimulation("merchant"));
+elements.simReplayBtn.addEventListener("click", () => runThreatSimulation("replay"));
+
+// Risk & Audit wiring
+elements.exportAuditJsonBtn.addEventListener("click", () => {
+  const payload = {
+    exportedAt: new Date().toISOString(),
+    wallet: appState ? appState.wallet : null,
+    centralTransactions: appState ? appState.centralTransactions : [],
+    riskReports: appState ? appState.riskReports : [],
+    auditEvents: appState ? appState.auditEvents : []
+  };
+  downloadFile(`offlinepay-audit-${Date.now()}.json`, JSON.stringify(payload, null, 2), "application/json");
+  toast("Audit log JSON exported.", "success");
+});
+elements.exportCentralCsvBtn.addEventListener("click", () => {
+  const central = (appState && appState.centralTransactions) || [];
+  const csv = [
+    "txn_id,user_id,merchant_id,amount_paise,status,verified_at,packet_hash",
+    ...central.map(
+      (t) => `${t.txn_id},${t.user_id},${t.merchant_id},${t.amount_paise},${t.status},${t.verified_at},${t.packet_hash}`
+    )
+  ].join("\n");
+  downloadFile(`central-ledger-${Date.now()}.csv`, csv, "text/csv");
+  toast("Central verified ledger CSV exported.", "success");
+});
+
+// Policy & Health wiring
+elements.savePolicyBtn.addEventListener("click", () => {
+  const maxRupees = appConfig ? appConfig.offlineTxnLimitPaise / 100 : 500;
+  const requested = Math.max(50, Math.min(maxRupees, Number(elements.policyTxnLimit.value) || maxRupees));
+  savePolicy({
+    localTxnLimitRupees: requested,
+    expiryMinutes: Number(elements.policyExpiryMinutes.value) || 10,
+    autoSyncOnReconnect: Boolean(elements.policyAutoSync.checked)
+  });
+  elements.offlineLimit.textContent = money(getEffectiveTxnLimitPaise());
+  toast("Offline risk policy saved.", "success");
+});
+elements.resetPolicyBtn.addEventListener("click", () => {
+  localStorage.removeItem(LOCAL_POLICY_STORAGE);
+  renderPolicyAndHealth();
+  elements.offlineLimit.textContent = money(getEffectiveTxnLimitPaise());
+  toast("Policy restored to defaults.", "info");
+});
+elements.runHealthCheckBtn.addEventListener("click", runHealthCheck);
+
+// Receipt Modal wiring
+elements.closeReceiptBtn.addEventListener("click", () => elements.receiptModal.classList.add("hidden"));
+elements.receiptModal.addEventListener("click", (e) => {
+  if (e.target === elements.receiptModal) elements.receiptModal.classList.add("hidden");
+});
+
 (async () => {
+  const initialTab = window.location.hash.replace("#", "");
+  if (VALID_TABS.includes(initialTab)) switchTab(initialTab, false);
+
   try {
     deviceKeyPair = await loadDeviceKeyPair();
   } catch (err) {
     console.error("Ed25519 key setup failed — this browser may not support Web Crypto Ed25519.", err);
-    toast("This browser doesn't support the crypto needed for offline signing. Try a recent Chrome/Edge/Firefox/Safari.", "error");
+    toast(
+      "This browser doesn't support the crypto needed for offline signing. Try a recent Chrome/Edge/Firefox/Safari.",
+      "error"
+    );
   }
-  refresh().catch((error) => toast(error.message, "error"));
+  await refresh().catch((error) => toast(error.message, "error"));
+  runHealthCheck().catch(() => {});
 })();

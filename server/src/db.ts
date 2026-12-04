@@ -78,6 +78,15 @@ db.exec(`
     raw_json TEXT NOT NULL,
     created_at TEXT NOT NULL
   );
+
+  CREATE TABLE IF NOT EXISTS audit_events (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    event_type TEXT NOT NULL,
+    actor TEXT NOT NULL,
+    summary TEXT NOT NULL,
+    details_json TEXT,
+    created_at TEXT NOT NULL
+  );
 `);
 
 const walletCount = db.prepare("SELECT COUNT(*) AS count FROM wallets").get() as { count: number };
