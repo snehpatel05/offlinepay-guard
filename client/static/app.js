@@ -179,23 +179,78 @@ const loadTrustedCerts = () => {
   }
 };
 
-const saveTrustedCerts = (authorityPublicKeyPem, deviceCertificate) => {
+const saveTrustedCerts = (authorityPublicKeyPem, deviceCertificate, compactCert = null) => {
   if (!authorityPublicKeyPem || !deviceCertificate) return;
+  const existing = loadTrustedCerts() || {};
   localStorage.setItem(
     TRUSTED_CERTS_STORAGE,
-    JSON.stringify({ authorityPublicKeyPem, deviceCertificate })
+    JSON.stringify({
+      authorityPublicKeyPem,
+      deviceCertificate,
+      compactCert: compactCert || existing.compactCert || null
+    })
   );
 };
 
 // Verifies Server-Signed Device Certificate first, then verifies packet signature.
-// Works completely offline on an isolated Merchant device with zero customer private key.
+// If the packet embeds a compact server-signed cert (`packet.cert`), Device 2 only needs
+// the permanent Server Authority Public Key — solving key-registration ordering across devices.
 const verifyCertificateAndPacket = async (packet) => {
   const trusted = loadTrustedCerts();
-  if (!trusted || !trusted.authorityPublicKeyPem || !trusted.deviceCertificate) {
+  if (!trusted || !trusted.authorityPublicKeyPem) {
     return {
       sigValid: await verifyPacketLocally(packet),
       certVerified: false,
-      certReason: "No cached server certificate; fell back to local key"
+      certReason: "No cached server authority key; fell back to local key"
+    };
+  }
+
+  // 1) Preferred: verify compact server-signed certificate embedded inside the packet itself
+  if (packet.cert && packet.cert.payload && packet.cert.sig) {
+    try {
+      const authKey = await spkiPemToCryptoKey(trusted.authorityPublicKeyPem);
+      const certBytes = new TextEncoder().encode(canonicalJson(packet.cert.payload));
+      const certSig = base64UrlToBytes(packet.cert.sig);
+      const authValid = await crypto.subtle.verify({ name: "Ed25519" }, authKey, certSig, certBytes);
+      if (!authValid) {
+        return { sigValid: false, certVerified: false, certReason: "Embedded server certificate signature invalid" };
+      }
+      if (packet.cert.payload.t !== "CERT1" || packet.cert.payload.u !== packet.payload.userId) {
+        return { sigValid: false, certVerified: false, certReason: "Embedded certificate userId mismatch" };
+      }
+      if (Date.parse(packet.cert.payload.e) < Date.now()) {
+        return { sigValid: false, certVerified: false, certReason: "Embedded offline certificate expired" };
+      }
+      if (Number(packet.payload.amountPaise) > Number(packet.cert.payload.m)) {
+        return { sigValid: false, certVerified: false, certReason: "Exceeds certified offline limit" };
+      }
+
+      const userPubKey = await crypto.subtle.importKey(
+        "raw",
+        base64UrlToBytes(packet.cert.payload.p),
+        { name: "Ed25519" },
+        false,
+        ["verify"]
+      );
+      const pktBytes = new TextEncoder().encode(canonicalJson(packet.payload));
+      const pktSig = base64UrlToBytes(packet.signature);
+      const sigValid = await crypto.subtle.verify({ name: "Ed25519" }, userPubKey, pktSig, pktBytes);
+      return {
+        sigValid,
+        certVerified: true,
+        certReason: sigValid ? "Verified via Embedded Server-Signed Certificate" : "Packet signature invalid"
+      };
+    } catch {
+      return { sigValid: false, certVerified: false, certReason: "Malformed embedded certificate" };
+    }
+  }
+
+  // 2) Fallback: verify using cached deviceCertificate on Device 2
+  if (!trusted.deviceCertificate) {
+    return {
+      sigValid: await verifyPacketLocally(packet),
+      certVerified: false,
+      certReason: "No cached device certificate"
     };
   }
 
@@ -215,7 +270,7 @@ const verifyCertificateAndPacket = async (packet) => {
   return {
     sigValid,
     certVerified: true,
-    certReason: sigValid ? "Verified via Server-Signed Device Certificate" : "Packet signature invalid"
+    certReason: sigValid ? "Verified via Cached Device Certificate" : "Packet signature invalid"
   };
 };
 
@@ -546,7 +601,8 @@ const buildQrSvgElement = (text) => {
   if (typeof window.qrcode !== "function") return null;
 
   let qr = null;
-  for (const level of ["M", "L"]) {
+  const levels = text.length > 650 ? ["L"] : ["M", "L"];
+  for (const level of levels) {
     try {
       const candidate = window.qrcode(0, level);
       candidate.addData(text, "Byte");
@@ -891,7 +947,7 @@ const refresh = async () => {
     saveCustomerState(updatedCustomer);
   }
 
-  saveTrustedCerts(state.authorityPublicKeyPem, state.deviceCertificate);
+  saveTrustedCerts(state.authorityPublicKeyPem, state.deviceCertificate, state.compactCert);
 
   elements.walletBalance.textContent = money(loadCustomerState().balancePaise);
   elements.offlineLimit.textContent = money(getEffectiveTxnLimitPaise());
@@ -907,9 +963,12 @@ const refresh = async () => {
       const res = await postJson("/api/wallet/register-key", { publicKeyPem: pem });
       if (res.keyId && appState.wallet) appState.wallet.keyId = res.keyId;
       keyRegistered = true;
+      if (res.authorityPublicKeyPem && res.deviceCertificate && res.compactCert) {
+        saveTrustedCerts(res.authorityPublicKeyPem, res.deviceCertificate, res.compactCert);
+      }
       const refreshed = await api("/api/state");
       appState = refreshed;
-      saveTrustedCerts(refreshed.authorityPublicKeyPem, refreshed.deviceCertificate);
+      saveTrustedCerts(refreshed.authorityPublicKeyPem, refreshed.deviceCertificate, refreshed.compactCert);
     } catch (err) {
       console.warn("Device key registration will retry on next refresh:", err);
     }
@@ -1029,7 +1088,13 @@ const handleGenerate = async () => {
     };
 
     const signature = await signPayloadLocally(payload);
-    const packet = { payload, signature, algorithm: "Ed25519" };
+    const trusted = loadTrustedCerts();
+    const packet = {
+      payload,
+      signature,
+      algorithm: "Ed25519",
+      ...(trusted && trusted.compactCert ? { cert: trusted.compactCert } : {})
+    };
     const armored = encodePacket(packet);
     const packetHash = await sha256Hex(armored);
 
@@ -1773,6 +1838,9 @@ elements.rotateKeyBtn.addEventListener("click", async () => {
     const pem = publicKeyRawToSpkiPem(deviceKeyPair.publicKeyRaw);
     const res = await postJson("/api/wallet/register-key", { publicKeyPem: pem, rotated: true });
     keyRegistered = true;
+    if (res.authorityPublicKeyPem && res.deviceCertificate && res.compactCert) {
+      saveTrustedCerts(res.authorityPublicKeyPem, res.deviceCertificate, res.compactCert);
+    }
     toast(`Device Ed25519 keypair rotated (${res.keyId}).`, "success");
     await refresh();
   } catch (err) {

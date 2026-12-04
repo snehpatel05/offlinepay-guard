@@ -1002,8 +1002,8 @@ td {
 }
 
 .qrModalMount svg {
-  width: min(320px, 72vw);
-  height: min(320px, 72vw);
+  width: min(360px, 82vw);
+  height: min(360px, 82vw);
   display: block;
 }
 

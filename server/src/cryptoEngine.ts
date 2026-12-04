@@ -37,10 +37,25 @@ export type DeviceCertificate = {
   algorithm: "Ed25519";
 };
 
+export type CompactDeviceCertPayload = {
+  t: "CERT1";
+  u: string;
+  k: string;
+  p: string;
+  m: number;
+  e: string;
+};
+
+export type CompactDeviceCert = {
+  payload: CompactDeviceCertPayload;
+  sig: string;
+};
+
 export type OfflinePacket = {
   payload: OfflinePayload;
   signature: string;
   algorithm: "Ed25519";
+  cert?: CompactDeviceCert;
 };
 
 export const generateDeviceKeyPair = () => {
@@ -69,6 +84,30 @@ export const signCertificate = (
   const bytes = Buffer.from(canonicalJson(payload));
   const signature = crypto.sign(null, bytes, authorityPrivateKeyPem).toString("base64url");
   return { payload, signature, algorithm: "Ed25519" };
+};
+
+export const signCompactCertificate = (
+  userId: string,
+  keyId: string,
+  publicKeyPem: string,
+  maxTxnPaise: number,
+  expiresAtIso: string,
+  authorityPrivateKeyPem: string
+): CompactDeviceCert => {
+  const spkiDer = crypto.createPublicKey(publicKeyPem).export({ type: "spki", format: "der" });
+  const rawPub = spkiDer.subarray(-32).toString("base64url");
+  const payload: CompactDeviceCertPayload = {
+    t: "CERT1",
+    u: userId,
+    k: keyId,
+    p: rawPub,
+    m: maxTxnPaise,
+    e: expiresAtIso
+  };
+  const sig = crypto
+    .sign(null, Buffer.from(canonicalJson(payload)), authorityPrivateKeyPem)
+    .toString("base64url");
+  return { payload, sig };
 };
 
 export const encodePacket = (packet: OfflinePacket) => `OPG1.${toBase64Url(canonicalJson(packet))}`;

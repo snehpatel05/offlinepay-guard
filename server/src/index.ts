@@ -16,6 +16,7 @@ import {
   OfflinePayload,
   sha256Hex,
   signCertificate,
+  signCompactCertificate,
   signPayload,
   verifyPacket
 } from "./cryptoEngine.js";
@@ -61,6 +62,18 @@ const issueDeviceCertificate = (wallet: ReturnType<typeof getWallet>) => {
       issuedAt: issuedAt.toISOString(),
       expiresAt: expiresAt.toISOString()
     },
+    getAuthorityKeys().privateKeyPem
+  );
+};
+
+const issueCompactCert = (wallet: ReturnType<typeof getWallet>) => {
+  const expiresAt = new Date(Date.now() + 24 * 60 * 60 * 1000).toISOString();
+  return signCompactCertificate(
+    wallet.user_id,
+    wallet.key_id,
+    wallet.public_key_pem,
+    config.offlineTxnLimitPaise,
+    expiresAt,
     getAuthorityKeys().privateKeyPem
   );
 };
@@ -146,6 +159,7 @@ app.get("/api/state", (_req, res) => {
     },
     authorityPublicKeyPem: getAuthorityKeys().publicKeyPem,
     deviceCertificate: issueDeviceCertificate(wallet),
+    compactCert: issueCompactCert(wallet),
     merchants: MERCHANTS,
     customerLedger,
     merchantTransactions,
@@ -220,7 +234,15 @@ app.post(
         : `Device Ed25519 public key registered (${nextKeyId}).`,
       { keyId: nextKeyId, fingerprint }
     );
-    res.json({ ok: true, keyId: nextKeyId, fingerprint });
+    const updatedWallet = getWallet();
+    res.json({
+      ok: true,
+      keyId: nextKeyId,
+      fingerprint,
+      authorityPublicKeyPem: getAuthorityKeys().publicKeyPem,
+      deviceCertificate: issueDeviceCertificate(updatedWallet),
+      compactCert: issueCompactCert(updatedWallet)
+    });
   })
 );
 
