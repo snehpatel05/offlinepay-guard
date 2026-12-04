@@ -9,6 +9,7 @@
 const DEVICE_KEY_STORAGE = "opg_device_keypair_v1";
 const LOCAL_WALLET_STORAGE = "opg_local_wallet_v1";
 const LOCAL_POLICY_STORAGE = "opg_policy_v1";
+const TRUSTED_CERTS_STORAGE = "opg_trusted_certs_v1";
 
 const SPKI_PREFIX = new Uint8Array([
   0x30, 0x2a, 0x30, 0x05, 0x06, 0x03, 0x2b, 0x65, 0x70, 0x03, 0x21, 0x00
@@ -39,6 +40,15 @@ const publicKeyRawToSpkiPem = (rawPublicKeyBytes) => {
   const b64 = bytesToBase64(der);
   const lines = b64.match(/.{1,64}/g).join("\n");
   return `-----BEGIN PUBLIC KEY-----\n${lines}\n-----END PUBLIC KEY-----\n`;
+};
+
+const spkiPemToCryptoKey = async (pem) => {
+  const body = pem
+    .replace(/-----BEGIN PUBLIC KEY-----/g, "")
+    .replace(/-----END PUBLIC KEY-----/g, "")
+    .replace(/\s+/g, "");
+  const der = base64ToBytes(body);
+  return crypto.subtle.importKey("spki", der, { name: "Ed25519" }, false, ["verify"]);
 };
 
 const canonicalJson = (input) => {
@@ -104,19 +114,67 @@ const signPayloadLocally = async (payload) => {
   return bytesToBase64Url(new Uint8Array(sigBuf));
 };
 
-const verifyPacketLocally = async (packet) => {
+const verifyPacketLocally = async (packet, overridePublicKeyPem = null) => {
   try {
     const bytes = new TextEncoder().encode(canonicalJson(packet.payload));
     const sigBytes = base64UrlToBytes(packet.signature);
-    return await crypto.subtle.verify(
-      { name: "Ed25519" },
-      deviceKeyPair.publicKey,
-      sigBytes,
-      bytes
-    );
+    const keyToUse = overridePublicKeyPem
+      ? await spkiPemToCryptoKey(overridePublicKeyPem)
+      : deviceKeyPair.publicKey;
+    return await crypto.subtle.verify({ name: "Ed25519" }, keyToUse, sigBytes, bytes);
   } catch {
     return false;
   }
+};
+
+const loadTrustedCerts = () => {
+  const raw = localStorage.getItem(TRUSTED_CERTS_STORAGE);
+  if (!raw) return null;
+  try {
+    return JSON.parse(raw);
+  } catch {
+    return null;
+  }
+};
+
+const saveTrustedCerts = (authorityPublicKeyPem, deviceCertificate) => {
+  if (!authorityPublicKeyPem || !deviceCertificate) return;
+  localStorage.setItem(
+    TRUSTED_CERTS_STORAGE,
+    JSON.stringify({ authorityPublicKeyPem, deviceCertificate })
+  );
+};
+
+// Verifies the Server-Signed Device Certificate first, then verifies the
+// packet using the certified user public key (decoupled from deviceKeyPair).
+const verifyCertificateAndPacket = async (packet) => {
+  const trusted = loadTrustedCerts();
+  if (!trusted || !trusted.authorityPublicKeyPem || !trusted.deviceCertificate) {
+    return {
+      sigValid: await verifyPacketLocally(packet),
+      certVerified: false,
+      certReason: "No cached server certificate; fell back to local key"
+    };
+  }
+
+  const cert = trusted.deviceCertificate;
+  const authorityValid = await verifyPacketLocally(cert, trusted.authorityPublicKeyPem);
+  if (!authorityValid) {
+    return { sigValid: false, certVerified: false, certReason: "Server certificate signature invalid" };
+  }
+  if (Date.parse(cert.payload.expiresAt) < Date.now()) {
+    return { sigValid: false, certVerified: false, certReason: "Device offline certificate expired" };
+  }
+  if (cert.payload.userId !== packet.payload.userId) {
+    return { sigValid: false, certVerified: false, certReason: "Certificate userId mismatch" };
+  }
+
+  const sigValid = await verifyPacketLocally(packet, cert.payload.publicKeyPem);
+  return {
+    sigValid,
+    certVerified: true,
+    certReason: sigValid ? "Verified via Server-Signed Device Certificate" : "Packet signature invalid"
+  };
 };
 
 const sha256Hex = async (value) => {
@@ -140,7 +198,10 @@ const defaultLocalState = () => ({
   balancePaise: 0,
   pendingCustomerDebits: [],
   pendingMerchantLedger: [],
-  seenNonces: []
+  seenNonces: [],
+  localSeq: 0,
+  localPrevHash: "GENESIS",
+  seenMerchantSeqs: []
 });
 
 const loadLocalState = () => {
@@ -236,6 +297,8 @@ const elements = {
   // Security & Keys tab
   secKeyId: document.querySelector("#secKeyId"),
   secKeyRegStatus: document.querySelector("#secKeyRegStatus"),
+  secCertStatus: document.querySelector("#secCertStatus"),
+  secChainHead: document.querySelector("#secChainHead"),
   secKeyFingerprint: document.querySelector("#secKeyFingerprint"),
   secPublicKeyPem: document.querySelector("#secPublicKeyPem"),
   copyPubKeyBtn: document.querySelector("#copyPubKeyBtn"),
@@ -244,6 +307,7 @@ const elements = {
   simExpiredBtn: document.querySelector("#simExpiredBtn"),
   simWrongMerchantBtn: document.querySelector("#simWrongMerchantBtn"),
   simReplayBtn: document.querySelector("#simReplayBtn"),
+  simChainForkBtn: document.querySelector("#simChainForkBtn"),
   simResultBox: document.querySelector("#simResultBox"),
   inspectCurrentBtn: document.querySelector("#inspectCurrentBtn"),
   inspectorInput: document.querySelector("#inspectorInput"),
@@ -499,6 +563,16 @@ const refresh = async () => {
   );
   syncLocalBalanceFromServer(state.wallet.balancePaise - stillPendingDebit);
 
+  // Anchor offline sequence head if no local pending debits exist
+  if (local.pendingCustomerDebits.length === 0) {
+    const updatedLocal = loadLocalState();
+    updatedLocal.localSeq = state.wallet.lastSyncedSeq || 0;
+    updatedLocal.localPrevHash = state.wallet.lastSyncedHash || "GENESIS";
+    saveLocalState(updatedLocal);
+  }
+
+  saveTrustedCerts(state.authorityPublicKeyPem, state.deviceCertificate);
+
   elements.walletBalance.textContent = money(loadLocalState().balancePaise);
   elements.offlineLimit.textContent = money(getEffectiveTxnLimitPaise());
   elements.razorpayPill.textContent = config.hasRazorpayKeys ? "Razorpay ready" : "Razorpay demo";
@@ -513,6 +587,10 @@ const refresh = async () => {
       const res = await postJson("/api/wallet/register-key", { publicKeyPem: pem });
       if (res.keyId && appState.wallet) appState.wallet.keyId = res.keyId;
       keyRegistered = true;
+      // Refresh certificate with newly registered public key
+      const refreshed = await api("/api/state");
+      appState = refreshed;
+      saveTrustedCerts(refreshed.authorityPublicKeyPem, refreshed.deviceCertificate);
     } catch (err) {
       console.warn("Device key registration will retry on next refresh:", err);
     }
@@ -607,6 +685,9 @@ const handleGenerate = async () => {
     const expiresAt = new Date(issuedAt.getTime() + expiryMinutes * 60 * 1000);
     const nonce = crypto.randomUUID();
 
+    const nextSeq = (local.localSeq || 0) + 1;
+    const prevHash = local.localPrevHash || "GENESIS";
+
     const payload = {
       type: "OFFLINE_IOU",
       version: 1,
@@ -618,7 +699,9 @@ const handleGenerate = async () => {
       issuedAt: issuedAt.toISOString(),
       expiresAt: expiresAt.toISOString(),
       previousBalancePaise: local.balancePaise,
-      keyId: (appState && appState.wallet && appState.wallet.keyId) || "USER1-DEVICE-ED25519"
+      keyId: (appState && appState.wallet && appState.wallet.keyId) || "USER1-DEVICE-ED25519",
+      seq: nextSeq,
+      prevHash
     };
 
     const signature = await signPayloadLocally(payload);
@@ -628,6 +711,8 @@ const handleGenerate = async () => {
     lastGeneratedPacketHash = packetHash;
 
     local.balancePaise -= amountPaise;
+    local.localSeq = nextSeq;
+    local.localPrevHash = packetHash;
     local.pendingCustomerDebits.push({
       txn_id: nonce,
       amount_paise: amountPaise,
@@ -637,7 +722,7 @@ const handleGenerate = async () => {
     saveLocalState(local);
 
     elements.packetBox.value = armored;
-    elements.packetHash.textContent = `${money(amountPaise)} → ${merchantId} · Expires ${formatTime(expiresAt)} · Hash ${packetHash.slice(0, 20)}...`;
+    elements.packetHash.textContent = `Seq #${nextSeq} · ${money(amountPaise)} → ${merchantId} · Expires ${formatTime(expiresAt)} · Hash ${packetHash.slice(0, 16)}...`;
     elements.walletBalance.textContent = money(local.balancePaise);
     toast("Offline signed payment packet generated — no network used.", "success");
     renderAllViews();
@@ -679,13 +764,19 @@ const verifyAndAcceptPacket = async (armoredRaw, merchantIdRaw) => {
   if (local.seenNonces.includes(payload.nonce)) {
     throw new Error("Duplicate transaction. Replay attack blocked.");
   }
+  if (typeof payload.seq === "number" && (local.seenMerchantSeqs || []).includes(payload.seq)) {
+    throw new Error(`Chain fork / double-spend blocked: Seq #${payload.seq} was already spent.`);
+  }
 
-  const validSignature = await verifyPacketLocally(packet);
-  if (!validSignature) {
-    throw new Error("Data tampered. Signature validation failed.");
+  const certCheck = await verifyCertificateAndPacket(packet);
+  if (!certCheck.sigValid) {
+    throw new Error(`Data tampered or untrusted key. ${certCheck.certReason}.`);
   }
 
   local.seenNonces.push(payload.nonce);
+  if (typeof payload.seq === "number") {
+    local.seenMerchantSeqs = [...(local.seenMerchantSeqs || []), payload.seq];
+  }
   local.pendingMerchantLedger.push({
     txn_id: payload.nonce,
     merchant_id: payload.merchantId,
@@ -757,6 +848,7 @@ const handleSync = async () => {
     local.pendingMerchantLedger = [];
     local.pendingCustomerDebits = [];
     local.seenNonces = [];
+    local.seenMerchantSeqs = [];
     saveLocalState(local);
 
     if (result.rejected > 0) {
@@ -848,6 +940,7 @@ const openReceiptModal = (entry) => {
     ["Merchant", getMerchantName(entry.merchant_id)],
     ["Amount", money(Number(entry.amount_paise))],
     ["Status", entry.status],
+    ...(entry.risk_summary ? [["Verification Note", entry.risk_summary]] : []),
     ["Created", formatTime(entry.created_at) || "—"],
     ["Synced", entry.synced_at ? formatTime(entry.synced_at) : "Pending"]
   ];
@@ -921,8 +1014,15 @@ const renderSecurityVault = async () => {
   if (!deviceKeyPair) return;
   const pem = publicKeyRawToSpkiPem(deviceKeyPair.publicKeyRaw);
   const fp = await sha256Hex(pem);
+  const trusted = loadTrustedCerts();
+  const local = loadLocalState();
+
   elements.secKeyId.textContent = (appState && appState.wallet && appState.wallet.keyId) || "USER1-DEVICE-ED25519";
   elements.secKeyRegStatus.textContent = keyRegistered ? "Verified on Server" : "Local Only (Pending Sync)";
+  elements.secCertStatus.textContent = trusted && trusted.deviceCertificate
+    ? `Valid until ${formatTime(trusted.deviceCertificate.payload.expiresAt)}`
+    : "Not Cached";
+  elements.secChainHead.textContent = `Seq #${local.localSeq || 0} · ${(local.localPrevHash || "GENESIS").slice(0, 12)}`;
   elements.secKeyFingerprint.textContent = fp.slice(0, 24).toUpperCase();
   elements.secPublicKeyPem.value = pem;
 };
@@ -959,16 +1059,20 @@ const runPacketInspection = async (armoredRaw) => {
   }
 
   const payload = packet.payload || {};
-  const sigValid = await verifyPacketLocally(packet);
+  const certCheck = await verifyCertificateAndPacket(packet);
   const withinLimit = Number(payload.amountPaise) <= (appConfig ? appConfig.offlineTxnLimitPaise : 50000);
   const notExpired = Date.parse(payload.expiresAt) >= Date.now();
   const local = loadLocalState();
   const notReplayed = !local.seenNonces.includes(payload.nonce);
+  const seqOk =
+    typeof payload.seq !== "number" || !(local.seenMerchantSeqs || []).includes(payload.seq);
 
-  addCheck("Ed25519 Signature", sigValid);
+  addCheck("Server Certificate Trust", certCheck.certVerified, certCheck.certReason);
+  addCheck("Ed25519 Signature", certCheck.sigValid);
   addCheck("Offline Limit", withinLimit, money(Number(payload.amountPaise || 0)));
   addCheck("Expiry Window", notExpired, formatTime(payload.expiresAt));
   addCheck("Nonce Replay Check", notReplayed);
+  addCheck("Hash-Chain Sequence", seqOk, typeof payload.seq === "number" ? `Seq #${payload.seq}` : "Legacy");
 
   elements.inspectorPayload.textContent = JSON.stringify(packet, null, 2);
 };
@@ -1013,6 +1117,16 @@ const runThreatSimulation = async (mode) => {
       local.seenNonces.push(testPacket.payload.nonce);
       saveLocalState(local);
     }
+  } else if (mode === "fork") {
+    const forkedSeq = typeof testPacket.payload.seq === "number" ? testPacket.payload.seq : 1;
+    const local = loadLocalState();
+    if (!(local.seenMerchantSeqs || []).includes(forkedSeq)) {
+      local.seenMerchantSeqs = [...(local.seenMerchantSeqs || []), forkedSeq];
+      saveLocalState(local);
+    }
+    testPacket.payload.nonce = crypto.randomUUID();
+    testPacket.payload.seq = forkedSeq;
+    testPacket.signature = await signPayloadLocally(testPacket.payload);
   }
 
   const testArmored = encodePacket(testPacket);
@@ -1294,6 +1408,7 @@ elements.simTamperAmountBtn.addEventListener("click", () => runThreatSimulation(
 elements.simExpiredBtn.addEventListener("click", () => runThreatSimulation("expired"));
 elements.simWrongMerchantBtn.addEventListener("click", () => runThreatSimulation("merchant"));
 elements.simReplayBtn.addEventListener("click", () => runThreatSimulation("replay"));
+elements.simChainForkBtn.addEventListener("click", () => runThreatSimulation("fork"));
 
 // Risk & Audit wiring
 elements.exportAuditJsonBtn.addEventListener("click", () => {

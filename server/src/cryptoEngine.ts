@@ -13,6 +13,28 @@ export type OfflinePayload = {
   expiresAt: string;
   previousBalancePaise: number;
   keyId: string;
+  seq?: number;
+  prevHash?: string;
+};
+
+export type DeviceCertificatePayload = {
+  type: "OPG_DEVICE_CERT";
+  version: 1;
+  userId: string;
+  keyId: string;
+  publicKeyPem: string;
+  maxTxnPaise: number;
+  walletCapPaise: number;
+  lastSyncedSeq: number;
+  lastSyncedHash: string;
+  issuedAt: string;
+  expiresAt: string;
+};
+
+export type DeviceCertificate = {
+  payload: DeviceCertificatePayload;
+  signature: string;
+  algorithm: "Ed25519";
 };
 
 export type OfflinePacket = {
@@ -38,6 +60,15 @@ export const signPayload = (payload: OfflinePayload, privateKeyPem: string): Off
 export const verifyPacket = (packet: OfflinePacket, publicKeyPem: string) => {
   const bytes = Buffer.from(canonicalJson(packet.payload));
   return crypto.verify(null, bytes, publicKeyPem, Buffer.from(packet.signature, "base64url"));
+};
+
+export const signCertificate = (
+  payload: DeviceCertificatePayload,
+  authorityPrivateKeyPem: string
+): DeviceCertificate => {
+  const bytes = Buffer.from(canonicalJson(payload));
+  const signature = crypto.sign(null, bytes, authorityPrivateKeyPem).toString("base64url");
+  return { payload, signature, algorithm: "Ed25519" };
 };
 
 export const encodePacket = (packet: OfflinePacket) => `OPG1.${toBase64Url(canonicalJson(packet))}`;

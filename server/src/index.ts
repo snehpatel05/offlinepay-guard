@@ -8,13 +8,14 @@ import express from "express";
 import { z } from "zod";
 import { canonicalJson } from "./canonical.js";
 import { config, hasGeminiKey, hasRazorpayKeys } from "./config.js";
-import { db, nowIso } from "./db.js";
+import { db, getAuthorityKeys, nowIso } from "./db.js";
 import {
   decodePacket,
   encodePacket,
   OfflinePacket,
   OfflinePayload,
   sha256Hex,
+  signCertificate,
   signPayload,
   verifyPacket
 } from "./cryptoEngine.js";
@@ -38,8 +39,31 @@ const getWallet = () =>
     public_key_pem: string;
     private_key_pem: string;
     key_id: string;
+    last_synced_seq: number;
+    last_synced_hash: string;
     updated_at: string;
   };
+
+const issueDeviceCertificate = (wallet: ReturnType<typeof getWallet>) => {
+  const issuedAt = new Date();
+  const expiresAt = new Date(issuedAt.getTime() + 24 * 60 * 60 * 1000);
+  return signCertificate(
+    {
+      type: "OPG_DEVICE_CERT",
+      version: 1,
+      userId: wallet.user_id,
+      keyId: wallet.key_id,
+      publicKeyPem: wallet.public_key_pem,
+      maxTxnPaise: config.offlineTxnLimitPaise,
+      walletCapPaise: config.offlineWalletCapPaise,
+      lastSyncedSeq: wallet.last_synced_seq ?? 0,
+      lastSyncedHash: wallet.last_synced_hash ?? "GENESIS",
+      issuedAt: issuedAt.toISOString(),
+      expiresAt: expiresAt.toISOString()
+    },
+    getAuthorityKeys().privateKeyPem
+  );
+};
 
 const getPublicKeyForUser = (userId: string) => {
   const row = db.prepare("SELECT public_key_pem FROM wallets WHERE user_id = ?").get(userId) as
@@ -116,8 +140,12 @@ app.get("/api/state", (_req, res) => {
       reservedPaise: wallet.reserved_paise,
       keyId: wallet.key_id,
       publicKeyPem: wallet.public_key_pem,
+      lastSyncedSeq: wallet.last_synced_seq ?? 0,
+      lastSyncedHash: wallet.last_synced_hash ?? "GENESIS",
       updatedAt: wallet.updated_at
     },
+    authorityPublicKeyPem: getAuthorityKeys().publicKeyPem,
+    deviceCertificate: issueDeviceCertificate(wallet),
     merchants: MERCHANTS,
     customerLedger,
     merchantTransactions,
@@ -138,7 +166,7 @@ app.post(
       DELETE FROM central_transactions;
       DELETE FROM risk_reports;
       DELETE FROM audit_events;
-      UPDATE wallets SET balance_paise = 0, reserved_paise = 0, updated_at = '${nowIso()}' WHERE user_id = 'USER1';
+      UPDATE wallets SET balance_paise = 0, reserved_paise = 0, last_synced_seq = 0, last_synced_hash = 'GENESIS', updated_at = '${nowIso()}' WHERE user_id = 'USER1';
     `);
     logAuditEvent("DEMO_RESET", "OPERATOR", "Demo state and ledgers reset to zero.");
     res.json({ ok: true });
@@ -496,6 +524,8 @@ app.post(
 
     const wallet = getWallet();
     let runningBalance = wallet.balance_paise;
+    let runningSeq = wallet.last_synced_seq ?? 0;
+    let runningHash = wallet.last_synced_hash ?? "GENESIS";
 
     const riskTransactions: Array<{
       txnId: string;
@@ -538,23 +568,59 @@ app.post(
         const notExpired = Date.parse(payload.expiresAt) >= Date.parse(payload.issuedAt);
         const sigValid = Boolean(publicKey) && verifyPacket(packet, publicKey as string);
         const balanceOk = runningBalance - payload.amountPaise >= 0;
+        const hasChainMeta = typeof payload.seq === "number" && typeof payload.prevHash === "string";
+        const chainOk = !hasChainMeta || (payload.seq === runningSeq + 1 && payload.prevHash === runningHash);
 
-        if (!sigValid || alreadyCentral || !withinLimit || !notExpired || !balanceOk) {
+        if (!sigValid || alreadyCentral || !withinLimit || !notExpired || !balanceOk || !chainOk) {
           const reason = !sigValid
             ? "Invalid Ed25519 signature"
             : alreadyCentral
               ? "Replay detected (already settled)"
-              : !withinLimit
-                ? "Exceeds offline transaction limit"
-                : !notExpired
-                  ? "Invalid expiry window"
-                  : "Insufficient confirmed wallet balance";
+              : !chainOk
+                ? `Chain fork / sequence mismatch (expected seq ${runningSeq + 1}, got ${payload.seq})`
+                : !withinLimit
+                  ? "Exceeds offline transaction limit"
+                  : !notExpired
+                    ? "Invalid expiry window"
+                    : "Insufficient confirmed wallet balance";
           rejectedSignals.push(`rejected:${payload.nonce}:${reason}`);
           rejectedDetails.push({ txnId: payload.nonce, reason });
+
+          const existingMerchantRow = db
+            .prepare("SELECT txn_id FROM merchant_transactions WHERE txn_id = ? OR nonce = ?")
+            .get(payload.nonce, payload.nonce);
+          if (!existingMerchantRow) {
+            db.prepare(
+              `INSERT INTO merchant_transactions (
+                txn_id, user_id, merchant_id, amount_paise, nonce, packet,
+                signature_status, status, risk_score, risk_summary, created_at
+              ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+            ).run(
+              payload.nonce,
+              payload.userId,
+              payload.merchantId,
+              payload.amountPaise,
+              payload.nonce,
+              item.armored,
+              sigValid ? "VALID" : "INVALID",
+              "REJECTED_SYNC",
+              95,
+              reason,
+              nowIso()
+            );
+          }
+          logAuditEvent("SYNC_PACKET_REJECTED", payload.merchantId, `Packet ${payload.nonce.slice(0, 12)} rejected: ${reason}`, {
+            txnId: payload.nonce,
+            reason
+          });
           continue;
         }
 
         runningBalance -= payload.amountPaise;
+        if (hasChainMeta) {
+          runningSeq = payload.seq as number;
+          runningHash = sha256Hex(item.armored);
+        }
 
         db.prepare(
           "INSERT INTO central_transactions (txn_id, user_id, merchant_id, amount_paise, status, verified_at, packet_hash) VALUES (?, ?, ?, ?, ?, ?, ?)"
@@ -656,11 +722,9 @@ app.post(
         synced += 1;
       }
 
-      db.prepare("UPDATE wallets SET balance_paise = ?, updated_at = ? WHERE user_id = ?").run(
-        runningBalance,
-        nowIso(),
-        "USER1"
-      );
+      db.prepare(
+        "UPDATE wallets SET balance_paise = ?, last_synced_seq = ?, last_synced_hash = ?, updated_at = ? WHERE user_id = ?"
+      ).run(runningBalance, runningSeq, runningHash, nowIso(), "USER1");
 
       db.exec("COMMIT");
     } catch (error) {

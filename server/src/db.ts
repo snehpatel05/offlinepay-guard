@@ -21,7 +21,14 @@ db.exec(`
     public_key_pem TEXT NOT NULL,
     private_key_pem TEXT NOT NULL,
     key_id TEXT NOT NULL,
+    last_synced_seq INTEGER NOT NULL DEFAULT 0,
+    last_synced_hash TEXT NOT NULL DEFAULT 'GENESIS',
     updated_at TEXT NOT NULL
+  );
+
+  CREATE TABLE IF NOT EXISTS server_meta (
+    key TEXT PRIMARY KEY,
+    value TEXT NOT NULL
   );
 
   CREATE TABLE IF NOT EXISTS preloads (
@@ -89,6 +96,15 @@ db.exec(`
   );
 `);
 
+// Safe schema migration for existing SQLite databases created before seq/hash chaining.
+const walletCols = db.prepare("PRAGMA table_info(wallets)").all() as Array<{ name: string }>;
+if (!walletCols.some((c) => c.name === "last_synced_seq")) {
+  db.exec("ALTER TABLE wallets ADD COLUMN last_synced_seq INTEGER NOT NULL DEFAULT 0");
+}
+if (!walletCols.some((c) => c.name === "last_synced_hash")) {
+  db.exec("ALTER TABLE wallets ADD COLUMN last_synced_hash TEXT NOT NULL DEFAULT 'GENESIS'");
+}
+
 const walletCount = db.prepare("SELECT COUNT(*) AS count FROM wallets").get() as { count: number };
 
 if (walletCount.count === 0) {
@@ -97,8 +113,8 @@ if (walletCount.count === 0) {
   db.prepare(`
     INSERT INTO wallets (
       user_id, display_name, balance_paise, reserved_paise,
-      public_key_pem, private_key_pem, key_id, updated_at
-    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+      public_key_pem, private_key_pem, key_id, last_synced_seq, last_synced_hash, updated_at
+    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
   `).run(
     "USER1",
     "Demo Customer",
@@ -107,8 +123,27 @@ if (walletCount.count === 0) {
     keys.publicKeyPem,
     keys.privateKeyPem,
     "USER1-DEVICE-ED25519",
+    0,
+    "GENESIS",
     now
   );
 }
+
+const existingAuthority = db
+  .prepare("SELECT value FROM server_meta WHERE key = ?")
+  .get("authority_keypair") as { value: string } | undefined;
+
+let authorityKeys: { publicKeyPem: string; privateKeyPem: string };
+if (existingAuthority) {
+  authorityKeys = JSON.parse(existingAuthority.value) as { publicKeyPem: string; privateKeyPem: string };
+} else {
+  authorityKeys = generateDeviceKeyPair();
+  db.prepare("INSERT INTO server_meta (key, value) VALUES (?, ?)").run(
+    "authority_keypair",
+    JSON.stringify(authorityKeys)
+  );
+}
+
+export const getAuthorityKeys = () => authorityKeys;
 
 export const nowIso = () => new Date().toISOString();

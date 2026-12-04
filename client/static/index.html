@@ -302,6 +302,8 @@
               <div><span>Key ID</span><strong id="secKeyId">—</strong></div>
               <div><span>Algorithm</span><strong>Ed25519 (Web Crypto)</strong></div>
               <div><span>Server Registration</span><strong id="secKeyRegStatus">Pending</strong></div>
+              <div><span>Offline Certificate</span><strong id="secCertStatus">Not Cached</strong></div>
+              <div><span>Hash Chain Head</span><strong id="secChainHead" class="mono">Seq #0 · GENESIS</strong></div>
               <div><span>Public Key Fingerprint</span><strong id="secKeyFingerprint" class="mono">—</strong></div>
             </div>
             <label for="secPublicKeyPem" style="margin-top: 14px;">Public Key (SPKI PEM)</label>
@@ -328,6 +330,7 @@
               <button class="ghostButton" id="simExpiredBtn" type="button">2. Expired IOU</button>
               <button class="ghostButton" id="simWrongMerchantBtn" type="button">3. Merchant Mismatch</button>
               <button class="ghostButton" id="simReplayBtn" type="button">4. Replay Nonce</button>
+              <button class="ghostButton" id="simChainForkBtn" type="button">5. Chain Fork (Double-Spend)</button>
             </div>
             <div id="simResultBox" class="simResultBox hidden"></div>
           </article>
