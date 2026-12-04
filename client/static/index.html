@@ -32,8 +32,10 @@
           <span id="razorpayPill" class="pill">Razorpay demo</span>
           <span id="aiPill" class="pill">AI heuristic</span>
           <span id="networkPill" class="pill pillActive">Online mode</span>
+          <span id="rolePill" class="pill">Dual Demo</span>
         </div>
         <div class="stripActions">
+          <button id="switchRoleBtn" class="ghostButton" type="button">Merchant Mode</button>
           <button id="refreshBtn" class="ghostButton" type="button">Refresh</button>
           <button id="networkBtn" class="ghostButton" type="button">Go Offline</button>
           <button id="resetBtn" class="ghostButton dangerText" type="button">Reset</button>
@@ -142,7 +144,9 @@
               <span class="panelIcon">SYNC</span>
             </div>
             <div class="packetVisual">
+              <div id="terminalQrBox" class="terminalQrBox hidden"></div>
               <div id="packetHash">Packet hash appears after generation.</div>
+              <button id="showFullscreenQrBtn" class="tableLinkBtn hidden" type="button">Fullscreen QR</button>
             </div>
             <button id="syncBtn" class="primaryButton" type="button">Sync Pending Ledger</button>
             <div id="riskBox" class="riskBox hidden"></div>
@@ -210,7 +214,7 @@
                 <span class="stepLabel">Terminal Configuration</span>
                 <h2>Merchant Counter &amp; Receive</h2>
               </div>
-              <span class="panelIcon">POS</span>
+              <span id="posCertBadge" class="tableBadge">Cert Pending</span>
             </div>
             <label for="posMerchantSelect">Merchant Profile</label>
             <div class="inputWrap">
@@ -221,11 +225,26 @@
               </select>
             </div>
 
+            <div class="packetActions" style="margin-bottom: 12px;">
+              <button id="startQrScanBtn" class="ghostButton" type="button">Scan Customer QR</button>
+              <button id="stopQrScanBtn" class="ghostButton dangerText hidden" type="button">Stop Camera</button>
+              <button id="scanQrFileBtn" class="ghostButton" type="button">Scan QR Image</button>
+              <input id="scanQrFileInput" type="file" accept="image/*" class="hidden" />
+            </div>
+
+            <div id="qrScannerBox" class="qrScannerBox hidden">
+              <div class="qrViewport">
+                <video id="qrVideo" playsinline muted></video>
+                <div class="qrReticle" aria-hidden="true"></div>
+              </div>
+              <div id="qrScanStatus" class="qrScanStatus">Point camera at customer's OfflinePay QR code...</div>
+            </div>
+
             <label for="posPacketInput">Receive Customer IOU Packet</label>
             <textarea
               id="posPacketInput"
               class="packetBox"
-              placeholder="Paste customer OPG1... packet or click 'Load Latest' to simulate local NFC/QR handoff"
+              placeholder="Scan a QR code above, paste an OPG1... packet, or click 'Load Latest'"
             ></textarea>
 
             <div class="packetActions">
@@ -239,18 +258,23 @@
             <div class="panelHeader">
               <div>
                 <span class="stepLabel">Offline Handoff</span>
-                <h2>Visual Transfer Token</h2>
+                <h2>Scannable QR Transfer Token</h2>
               </div>
               <span class="panelIcon">QR</span>
             </div>
             <div id="posTokenPreview" class="tokenPreview">
               <div class="tokenPlaceholder">
-                Generate an offline payment on the Terminal tab to preview the customer-to-merchant handoff token.
+                Generate an offline payment on the Terminal tab to display a scannable QR code for a second merchant device.
               </div>
             </div>
             <div class="packetActions" style="margin-top: 14px;">
+              <button id="posFullscreenQrBtn" class="ghostButton" type="button">Fullscreen QR</button>
               <button id="posDownloadPacketBtn" class="ghostButton" type="button">Download .opg Token</button>
               <button id="posSyncNowBtn" class="ghostButton" type="button">Settle Pending Queue</button>
+            </div>
+            <div class="twoDeviceBanner">
+              <span>Testing across two phones? Open Merchant Terminal on Phone 2 while online, then go offline on both.</span>
+              <button id="copyMerchantUrlBtn" class="tableLinkBtn" type="button">Copy Merchant URL</button>
             </div>
           </article>
         </section>
@@ -301,6 +325,7 @@
             <div class="kvList">
               <div><span>Key ID</span><strong id="secKeyId">—</strong></div>
               <div><span>Algorithm</span><strong>Ed25519 (Web Crypto)</strong></div>
+              <div><span>Key Custody</span><strong id="secKeyCustody">—</strong></div>
               <div><span>Server Registration</span><strong id="secKeyRegStatus">Pending</strong></div>
               <div><span>Offline Certificate</span><strong id="secCertStatus">Not Cached</strong></div>
               <div><span>Hash Chain Head</span><strong id="secChainHead" class="mono">Seq #0 · GENESIS</strong></div>
@@ -530,6 +555,23 @@
       </div>
     </div>
 
+    <!-- FULLSCREEN QR MODAL -->
+    <div id="qrModal" class="modalBackdrop hidden" role="dialog" aria-modal="true" aria-labelledby="qrModalTitle">
+      <div class="modalCard qrModalCard">
+        <div class="panelHeader">
+          <div>
+            <span class="stepLabel">Offline Customer Handoff</span>
+            <h2 id="qrModalTitle">Scan with Merchant Device</h2>
+          </div>
+          <button id="closeQrModalBtn" class="ghostButton" type="button">Close</button>
+        </div>
+        <div id="qrModalMount" class="qrModalMount"></div>
+        <p id="qrModalMeta" class="mutedCopy" style="text-align: center; margin-top: 12px;"></p>
+      </div>
+    </div>
+
+    <script src="/vendor/qrcode.js"></script>
+    <script src="/vendor/jsQR.js"></script>
     <script src="/app.js"></script>
   </body>
 </html>
