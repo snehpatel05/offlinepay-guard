@@ -633,6 +633,15 @@ const stopQrScanner = () => {
   elements.startQrScanBtn.classList.remove("hidden");
 };
 
+const clearActivePacketUi = (statusMessage = "Packet hash appears after generation.") => {
+  elements.packetBox.value = "";
+  elements.posPacketInput.value = "";
+  elements.packetHash.textContent = statusMessage;
+  renderTerminalQr("");
+  renderPosQrCard("");
+  elements.qrModal.classList.add("hidden");
+};
+
 const handleDecodedQrText = async (rawText) => {
   const trimmed = String(rawText || "").trim();
   if (!trimmed.startsWith("OPG1.")) {
@@ -643,6 +652,7 @@ const handleDecodedQrText = async (rawText) => {
   elements.posPacketInput.value = trimmed;
   try {
     const payload = await verifyAndAcceptPacket(trimmed, elements.posMerchantSelect.value);
+    clearActivePacketUi("Payment accepted via QR — ready for next transaction.");
     toast(
       `QR scanned & verified offline: ${money(payload.amountPaise)} for ${payload.merchantId}.`,
       "success"
@@ -1107,6 +1117,7 @@ const handleAccept = async () => {
   setBusy(elements.acceptBtn, true, "");
   try {
     await verifyAndAcceptPacket(elements.packetBox.value, elements.merchantId.value);
+    clearActivePacketUi("Payment accepted offline — QR cleared. Ready for next payment.");
     toast("Merchant verified signature locally and queued for sync.", "success");
     renderAllViews();
   } catch (error) {
@@ -1163,6 +1174,7 @@ const handleSync = async () => {
     const customer = loadCustomerState();
     customer.pendingCustomerDebits = [];
     saveCustomerState(customer);
+    clearActivePacketUi("Ledger synced — ready for next offline payment.");
 
     if (result.rejected > 0) {
       toast(`${result.synced} synced, ${result.rejected} rejected in ${result.batchId}.`, "error");
@@ -1665,9 +1677,7 @@ elements.resetBtn.addEventListener("click", async () => {
   await api("/api/demo/reset", { method: "POST" });
   localStorage.removeItem(LOCAL_WALLET_STORAGE);
   localStorage.removeItem(MERCHANT_DEVICE_STORAGE);
-  elements.packetBox.value = "";
-  elements.packetHash.textContent = "Packet hash appears after generation.";
-  renderTerminalQr("");
+  clearActivePacketUi("Packet hash appears after generation.");
   elements.riskBox.className = "riskBox hidden";
   toast("Demo state reset.", "info");
   await refresh();
@@ -1709,6 +1719,7 @@ elements.posClearBtn.addEventListener("click", () => {
 elements.posAcceptBtn.addEventListener("click", async () => {
   try {
     await verifyAndAcceptPacket(elements.posPacketInput.value, elements.posMerchantSelect.value);
+    clearActivePacketUi("Payment accepted at Merchant POS — QR cleared.");
     toast("POS verified signature offline and queued for settlement.", "success");
     renderAllViews();
   } catch (err) {
