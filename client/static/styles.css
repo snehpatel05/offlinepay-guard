@@ -1620,3 +1620,308 @@ body.merchantMode .brandRow {
     padding: 14px;
   }
 }
+
+
+/* ---------------------------------------------------------------
+   Mobile App Architecture: Single-Row Top Bar, Sidebar Drawer & Bottom Nav
+   --------------------------------------------------------------- */
+
+.bankLeftGroup {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.mobileMenuBtn {
+  display: none;
+  align-items: center;
+  justify-content: center;
+  width: 38px;
+  height: 38px;
+  border-radius: 6px;
+  border: 1px solid rgba(255, 255, 255, 0.28);
+  background: rgba(255, 255, 255, 0.12);
+  color: white;
+  font-size: 1.15rem;
+  font-weight: 800;
+}
+
+.mobileQuickChips {
+  display: none;
+  align-items: center;
+  gap: 6px;
+}
+
+.mobileRoleChip {
+  min-height: 30px;
+  padding: 0 10px;
+  border-radius: 999px;
+  border: 1px solid rgba(255, 255, 255, 0.36);
+  background: rgba(255, 255, 255, 0.14);
+  color: white;
+  font-size: 0.76rem;
+  font-weight: 800;
+}
+
+.sidebarBackdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 30;
+  background: rgba(23, 32, 29, 0.48);
+}
+
+.mobileSidebar {
+  position: fixed;
+  top: 0;
+  left: 0;
+  bottom: 0;
+  width: min(310px, 84vw);
+  z-index: 35;
+  background: #ffffff;
+  border-right: 1px solid #dde7e2;
+  box-shadow: 16px 0 40px rgba(23, 32, 29, 0.22);
+  display: flex;
+  flex-direction: column;
+  transform: translateX(-105%);
+  transition: transform 0.2s ease;
+}
+
+.mobileSidebar.sidebarOpen {
+  transform: translateX(0);
+}
+
+.sidebarHead {
+  background: #135649;
+  color: white;
+  padding: 14px 16px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.sidebarRoleBox {
+  padding: 14px 16px;
+  background: #f4f7f5;
+  border-bottom: 1px solid #dde7e2;
+}
+
+.sidebarRoleGrid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 6px;
+  padding: 4px;
+  border-radius: 8px;
+  background: #e4ece8;
+}
+
+.sidebarRoleGrid .roleSegmentBtn {
+  color: #52645d;
+  border-radius: 6px;
+  min-height: 34px;
+}
+
+.sidebarRoleGrid .roleSegmentBtn.roleSegmentActive {
+  background: #176b5b;
+  color: white;
+}
+
+.sidebarNav {
+  flex: 1 1 auto;
+  overflow-y: auto;
+  padding: 10px 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.sidebarLink {
+  width: 100%;
+  min-height: 44px;
+  padding: 0 12px;
+  border: 1px solid transparent;
+  border-radius: 8px;
+  background: transparent;
+  color: #243530;
+  font-size: 0.92rem;
+  font-weight: 700;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  text-align: left;
+}
+
+.sidebarLink:hover {
+  background: #f4f7f5;
+}
+
+.sidebarLink.tabActive {
+  background: #dff4ed;
+  border-color: #bfe4d7;
+  color: #0e5f50;
+}
+
+.sidebarFooter {
+  padding: 12px 14px 16px;
+  border-top: 1px solid #dde7e2;
+  background: #f9fbfa;
+  display: grid;
+  gap: 10px;
+}
+
+.sidebarPills {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.sidebarPills .pill {
+  padding: 4px 9px;
+  font-size: 0.74rem;
+}
+
+.sidebarActions {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 6px;
+}
+
+.sidebarActions .ghostButton {
+  min-height: 36px;
+  padding: 0 6px;
+  font-size: 0.78rem;
+}
+
+.mobileBottomNav {
+  display: none;
+  position: fixed;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  z-index: 25;
+  height: 62px;
+  background: #ffffff;
+  border-top: 1px solid #d4e0db;
+  box-shadow: 0 -6px 22px rgba(23, 32, 29, 0.08);
+  padding: 4px 6px;
+  align-items: stretch;
+  justify-content: space-around;
+}
+
+.bottomNavBtn {
+  position: relative;
+  flex: 1 1 0;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  color: #5f6f69;
+  font-size: 0.74rem;
+  font-weight: 700;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+}
+
+.bottomDot {
+  width: 18px;
+  height: 4px;
+  border-radius: 999px;
+  background: #d4e0db;
+}
+
+.bottomNavBtn.bottomNavActive {
+  color: #176b5b;
+  background: #f2f9f6;
+}
+
+.bottomNavBtn.bottomNavActive .bottomDot {
+  background: #176b5b;
+  width: 24px;
+}
+
+.bottomBadge {
+  position: absolute;
+  top: 4px;
+  right: 16%;
+  min-width: 17px;
+  height: 17px;
+  padding: 0 4px;
+  border-radius: 999px;
+  background: #b94232;
+  color: white;
+  font-size: 0.68rem;
+  font-weight: 800;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+
+@media (max-width: 860px) {
+  .mobileMenuBtn,
+  .mobileQuickChips {
+    display: inline-flex;
+  }
+
+  .mobileBottomNav {
+    display: flex;
+  }
+
+  .bankHeader {
+    position: sticky;
+    top: 0;
+  }
+
+  .bankTopBar {
+    padding: 8px 12px;
+  }
+
+  .bankTopInner {
+    flex-wrap: nowrap;
+    gap: 8px;
+  }
+
+  .bankBrand span {
+    display: none;
+  }
+
+  .bankBrand .brandMark {
+    width: 34px;
+    height: 34px;
+    font-size: 0.84rem;
+  }
+
+  .bankBrand strong {
+    font-size: 0.94rem;
+  }
+
+  .roleSwitcherWrap,
+  .bankHeaderControls,
+  .bankMenuBar,
+  .controlStrip {
+    display: none !important;
+  }
+
+  .appShell {
+    padding: 12px 0 84px;
+  }
+
+  .heroActions {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 8px;
+    margin-top: 12px;
+  }
+
+  .heroCtaPrimary,
+  .heroCtaSecondary {
+    padding: 0 10px;
+    font-size: 0.82rem;
+    min-height: 38px;
+  }
+
+  .toast {
+    bottom: 74px !important;
+  }
+}

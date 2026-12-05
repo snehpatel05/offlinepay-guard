@@ -730,6 +730,25 @@ const elements = {
   hubMerchantCard: document.querySelector("#hubMerchantCard"),
   switchRoleBtn: document.querySelector("#switchRoleBtn"),
 
+  // Mobile header, drawer & bottom nav
+  mobileMenuBtn: document.querySelector("#mobileMenuBtn"),
+  closeSidebarBtn: document.querySelector("#closeSidebarBtn"),
+  sidebarBackdrop: document.querySelector("#sidebarBackdrop"),
+  mobileSidebar: document.querySelector("#mobileSidebar"),
+  mobileNetChip: document.querySelector("#mobileNetChip"),
+  mobileRoleChip: document.querySelector("#mobileRoleChip"),
+  drawerSubLabel: document.querySelector("#drawerSubLabel"),
+  drawerCustomerBtn: document.querySelector("#drawerCustomerBtn"),
+  drawerMerchantBtn: document.querySelector("#drawerMerchantBtn"),
+  drawerMerchantBadge: document.querySelector("#drawerMerchantBadge"),
+  drawerRazorpayPill: document.querySelector("#drawerRazorpayPill"),
+  drawerAiPill: document.querySelector("#drawerAiPill"),
+  drawerNetworkBtn: document.querySelector("#drawerNetworkBtn"),
+  drawerRefreshBtn: document.querySelector("#drawerRefreshBtn"),
+  drawerResetBtn: document.querySelector("#drawerResetBtn"),
+  bottomMerchantBadge: document.querySelector("#bottomMerchantBadge"),
+  bottomMenuBtn: document.querySelector("#bottomMenuBtn"),
+
   // Dedicated Preload Wallet page
   pagePreloadBalance: document.querySelector("#pagePreloadBalance"),
   pagePreloadCap: document.querySelector("#pagePreloadCap"),
@@ -1246,6 +1265,16 @@ const scanQrImageFile = async (file) => {
 
 const VALID_TABS = ["overview", "preload", "pay", "merchant", "receipts", "security", "risk", "settings"];
 
+const openMobileSidebar = () => {
+  if (elements.mobileSidebar) elements.mobileSidebar.classList.add("sidebarOpen");
+  if (elements.sidebarBackdrop) elements.sidebarBackdrop.classList.remove("hidden");
+};
+
+const closeMobileSidebar = () => {
+  if (elements.mobileSidebar) elements.mobileSidebar.classList.remove("sidebarOpen");
+  if (elements.sidebarBackdrop) elements.sidebarBackdrop.classList.add("hidden");
+};
+
 const applyRoleChrome = () => {
   const merchantOnly = isMerchantMode();
   document.body.classList.toggle("merchantMode", merchantOnly);
@@ -1256,8 +1285,20 @@ const applyRoleChrome = () => {
   if (elements.merchantModeBtn) {
     elements.merchantModeBtn.classList.toggle("roleSegmentActive", merchantOnly);
   }
+  if (elements.drawerCustomerBtn) {
+    elements.drawerCustomerBtn.classList.toggle("roleSegmentActive", !merchantOnly);
+  }
+  if (elements.drawerMerchantBtn) {
+    elements.drawerMerchantBtn.classList.toggle("roleSegmentActive", merchantOnly);
+  }
+  if (elements.mobileRoleChip) {
+    elements.mobileRoleChip.textContent = merchantOnly ? "Merchant" : "Customer";
+  }
+  if (elements.drawerSubLabel) {
+    elements.drawerSubLabel.textContent = merchantOnly ? "Merchant Mode" : "Customer Mode";
+  }
 
-  document.querySelectorAll(".tabButton").forEach((btn) => {
+  document.querySelectorAll(".tabButton, .sidebarLink, .bottomNavBtn").forEach((btn) => {
     const role = btn.dataset.role || "both";
     const visible = role === "both" || (merchantOnly ? role === "merchant" : role === "customer");
     btn.classList.toggle("hidden", !visible);
@@ -1286,9 +1327,16 @@ const switchTab = (tabName, updateHash = true) => {
   const target = VALID_TABS.includes(tabName) && allowed.includes(tabName) ? tabName : fallback;
 
   if (target !== "merchant" && qrScannerInstance) stopQrScanner();
+  closeMobileSidebar();
 
   document.querySelectorAll(".tabButton").forEach((btn) => {
     btn.classList.toggle("tabActive", btn.dataset.tab === target);
+  });
+  document.querySelectorAll(".sidebarLink").forEach((btn) => {
+    btn.classList.toggle("tabActive", btn.dataset.drawerTab === target);
+  });
+  document.querySelectorAll(".bottomNavBtn[data-bottom-tab]").forEach((btn) => {
+    btn.classList.toggle("bottomNavActive", btn.dataset.bottomTab === target);
   });
   document.querySelectorAll(".tabPage").forEach((page) => {
     page.classList.toggle("hidden", page.dataset.tabPage !== target);
@@ -1418,8 +1466,11 @@ const renderLedgers = () => {
   const pendingServerCount = serverMerchant.filter((txn) => txn.status === "PENDING_SYNC").length;
   const totalPending = pendingLocalCount + pendingServerCount;
   elements.pendingCount.textContent = String(totalPending);
-  elements.merchantTabBadge.textContent = String(totalPending);
-  elements.merchantTabBadge.classList.toggle("hidden", totalPending === 0);
+  [elements.merchantTabBadge, elements.drawerMerchantBadge, elements.bottomMerchantBadge].forEach((el) => {
+    if (!el) return;
+    el.textContent = String(totalPending);
+    el.classList.toggle("hidden", totalPending === 0);
+  });
 };
 
 const renderDedicatedCustomerPages = () => {
@@ -1542,10 +1593,18 @@ const refresh = async () => {
 
   elements.walletBalance.textContent = money(loadCustomerState().balancePaise);
   elements.offlineLimit.textContent = money(getEffectiveTxnLimitPaise());
-  elements.razorpayPill.textContent = config.hasRazorpayKeys ? "Razorpay ready" : "Razorpay demo";
-  elements.razorpayPill.classList.toggle("pillActive", config.hasRazorpayKeys);
-  elements.aiPill.textContent = config.hasGeminiKey ? "AI Gemini" : "AI heuristic";
-  elements.aiPill.classList.toggle("pillActive", config.hasGeminiKey);
+  const rzpText = config.hasRazorpayKeys ? "Razorpay ready" : "Razorpay demo";
+  const aiText = config.hasGeminiKey ? "AI Gemini" : "AI heuristic";
+  [elements.razorpayPill, elements.drawerRazorpayPill].forEach((el) => {
+    if (!el) return;
+    el.textContent = rzpText;
+    el.classList.toggle("pillActive", config.hasRazorpayKeys);
+  });
+  [elements.aiPill, elements.drawerAiPill].forEach((el) => {
+    if (!el) return;
+    el.textContent = aiText;
+    el.classList.toggle("pillActive", config.hasGeminiKey);
+  });
   elements.preloadBtn.textContent = config.hasRazorpayKeys ? "Open Razorpay Checkout" : "Simulate Test Preload";
 
   if (!isMerchantMode() && !keyRegistered && deviceKeyPair) {
@@ -1568,12 +1627,23 @@ const refresh = async () => {
   renderAllViews();
 };
 
+const syncNetworkStatusPills = () => {
+  const statusText = isOnline ? "Online" : "Offline";
+  const btnText = isOnline ? "Go Offline" : "Go Online";
+  [elements.networkPill, elements.mobileNetChip].forEach((el) => {
+    if (!el) return;
+    el.textContent = statusText;
+    el.classList.toggle("hdrPillOnline", isOnline);
+    el.classList.toggle("hdrPillOffline", !isOnline);
+  });
+  [elements.networkBtn, elements.drawerNetworkBtn].forEach((btn) => {
+    if (btn) btn.textContent = btnText;
+  });
+};
+
 const applyNetworkUi = async (online) => {
   isOnline = Boolean(online);
-  elements.networkPill.textContent = isOnline ? "Online" : "Offline";
-  elements.networkBtn.textContent = isOnline ? "Go Offline" : "Go Online";
-  elements.networkPill.classList.toggle("hdrPillOnline", isOnline);
-  elements.networkPill.classList.toggle("hdrPillOffline", !isOnline);
+  syncNetworkStatusPills();
 
   if (isOnline && loadPolicy().autoSyncOnReconnect) {
     const merchant = loadMerchantState();
@@ -2344,8 +2414,27 @@ const runHealthCheck = async (showToast = false) => {
    --------------------------------------------------------------- */
 
 elements.networkBtn.addEventListener("click", setNetwork);
+elements.drawerNetworkBtn.addEventListener("click", () => {
+  setNetwork();
+  closeMobileSidebar();
+});
+elements.mobileMenuBtn.addEventListener("click", openMobileSidebar);
+elements.bottomMenuBtn.addEventListener("click", openMobileSidebar);
+elements.closeSidebarBtn.addEventListener("click", closeMobileSidebar);
+elements.sidebarBackdrop.addEventListener("click", closeMobileSidebar);
+elements.mobileRoleChip.addEventListener("click", () => {
+  setActiveRole(isMerchantMode() ? "customer" : "merchant");
+});
 elements.customerModeBtn.addEventListener("click", () => setActiveRole("customer", "overview"));
 elements.merchantModeBtn.addEventListener("click", () => setActiveRole("merchant", "merchant"));
+elements.drawerCustomerBtn.addEventListener("click", () => setActiveRole("customer", "overview"));
+elements.drawerMerchantBtn.addEventListener("click", () => setActiveRole("merchant", "merchant"));
+document.querySelectorAll("[data-drawer-tab]").forEach((btn) => {
+  btn.addEventListener("click", () => switchTab(btn.dataset.drawerTab));
+});
+document.querySelectorAll("[data-bottom-tab]").forEach((btn) => {
+  btn.addEventListener("click", () => switchTab(btn.dataset.bottomTab));
+});
 elements.brandHomeLink.addEventListener("click", (e) => {
   e.preventDefault();
   switchTab(isMerchantMode() ? "merchant" : "overview");
@@ -2387,10 +2476,27 @@ elements.pageDownloadOpgBtn.addEventListener("click", () => {
   if (!val) return toast("Generate a packet first.", "info");
   downloadFile(`offlinepay-${Date.now()}.opg`, val, "text/plain");
 });
-elements.refreshBtn.addEventListener("click", () => {
+const handleRefreshAction = () => {
   if (!requireOnline("Refresh")) return;
+  closeMobileSidebar();
   refresh().catch((error) => toast(error.message, "error"));
-});
+};
+
+const handleResetAction = async () => {
+  if (!requireOnline("Demo reset")) return;
+  closeMobileSidebar();
+  await api("/api/demo/reset", { method: "POST" });
+  localStorage.removeItem(LOCAL_WALLET_STORAGE);
+  localStorage.removeItem(MERCHANT_DEVICE_STORAGE);
+  clearActivePacketUi("Packet hash appears after generation.");
+  elements.riskBox.className = "riskBox hidden";
+  elements.posRiskBox.className = "riskBox hidden";
+  toast("Demo state reset.", "info");
+  await refresh();
+};
+
+elements.refreshBtn.addEventListener("click", handleRefreshAction);
+elements.drawerRefreshBtn.addEventListener("click", handleRefreshAction);
 elements.preloadBtn.addEventListener("click", handlePreload);
 elements.generateBtn.addEventListener("click", handleGenerate);
 elements.acceptBtn.addEventListener("click", handleAccept);
@@ -2404,17 +2510,8 @@ elements.copyPacketBtn.addEventListener("click", async () => {
 elements.showFullscreenQrBtn.addEventListener("click", () => openFullscreenQr(elements.packetBox.value.trim()));
 elements.syncBtn.addEventListener("click", handleSync);
 
-elements.resetBtn.addEventListener("click", async () => {
-  if (!requireOnline("Demo reset")) return;
-  await api("/api/demo/reset", { method: "POST" });
-  localStorage.removeItem(LOCAL_WALLET_STORAGE);
-  localStorage.removeItem(MERCHANT_DEVICE_STORAGE);
-  clearActivePacketUi("Packet hash appears after generation.");
-  elements.riskBox.className = "riskBox hidden";
-  elements.posRiskBox.className = "riskBox hidden";
-  toast("Demo state reset.", "info");
-  await refresh();
-});
+elements.resetBtn.addEventListener("click", handleResetAction);
+elements.drawerResetBtn.addEventListener("click", handleResetAction);
 
 // Preset chips
 document.querySelectorAll("[data-preload-preset]").forEach((btn) => {
@@ -2598,10 +2695,7 @@ elements.qrModal.addEventListener("click", (e) => {
 
 (async () => {
   applyRoleChrome();
-  elements.networkPill.textContent = isOnline ? "Online" : "Offline";
-  elements.networkBtn.textContent = isOnline ? "Go Offline" : "Go Online";
-  elements.networkPill.classList.toggle("hdrPillOnline", isOnline);
-  elements.networkPill.classList.toggle("hdrPillOffline", !isOnline);
+  syncNetworkStatusPills();
   const initialTab = window.location.hash.replace("#", "");
   switchTab(initialTab || (isMerchantMode() ? "merchant" : "overview"), false);
 

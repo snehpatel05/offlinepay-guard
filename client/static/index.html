@@ -11,13 +11,21 @@
     <header class="bankHeader">
       <div class="bankTopBar">
         <div class="bankTopInner">
-          <a href="#overview" class="bankBrand" id="brandHomeLink">
-            <span class="brandMark">OP</span>
-            <div>
-              <strong>OfflinePay Guard</strong>
-              <span>Signed Offline Banking</span>
-            </div>
-          </a>
+          <div class="bankLeftGroup">
+            <button id="mobileMenuBtn" class="mobileMenuBtn" type="button" aria-label="Open menu">☰</button>
+            <a href="#overview" class="bankBrand" id="brandHomeLink">
+              <span class="brandMark">OP</span>
+              <div>
+                <strong>OfflinePay Guard</strong>
+                <span>Signed Offline Banking</span>
+              </div>
+            </a>
+          </div>
+
+          <div class="mobileQuickChips">
+            <span id="mobileNetChip" class="hdrPill hdrPillOnline">Online</span>
+            <button id="mobileRoleChip" class="mobileRoleChip" type="button">Customer</button>
+          </div>
 
           <div class="roleSwitcherWrap" role="group" aria-label="Active device mode">
             <span class="roleLabel">You are in</span>
@@ -872,6 +880,88 @@
         </section>
       </section>
     </main>
+
+    <!-- MOBILE SLIDE-OUT SIDEBAR DRAWER -->
+    <div id="sidebarBackdrop" class="sidebarBackdrop hidden"></div>
+    <aside id="mobileSidebar" class="mobileSidebar" aria-label="Mobile navigation">
+      <div class="sidebarHead">
+        <div class="bankBrand">
+          <span class="brandMark">OP</span>
+          <div>
+            <strong>OfflinePay Guard</strong>
+            <span id="drawerSubLabel">Customer Mode</span>
+          </div>
+        </div>
+        <button id="closeSidebarBtn" class="hdrBtn" type="button" aria-label="Close menu">✕</button>
+      </div>
+
+      <div class="sidebarRoleBox">
+        <span class="stepLabel lightLabel" style="margin-bottom: 6px;">Active Role</span>
+        <div class="roleSegmented sidebarRoleGrid">
+          <button id="drawerCustomerBtn" class="roleSegmentBtn roleSegmentActive" type="button">Customer</button>
+          <button id="drawerMerchantBtn" class="roleSegmentBtn" type="button">Merchant</button>
+        </div>
+      </div>
+
+      <nav class="sidebarNav" aria-label="Mobile sections">
+        <button class="sidebarLink tabActive" data-drawer-tab="overview" data-role="customer" type="button">Overview</button>
+        <button class="sidebarLink" data-drawer-tab="preload" data-role="customer" type="button">Preload Wallet</button>
+        <button class="sidebarLink" data-drawer-tab="pay" data-role="customer" type="button">Pay Offline (QR)</button>
+        <button class="sidebarLink" data-drawer-tab="merchant" data-role="merchant" type="button">
+          <span>Merchant POS</span>
+          <span id="drawerMerchantBadge" class="tabCount hidden">0</span>
+        </button>
+        <button class="sidebarLink" data-drawer-tab="receipts" data-role="merchant" type="button">Receipts &amp; Ledger</button>
+        <button class="sidebarLink" data-drawer-tab="security" data-role="both" type="button">Security &amp; Keys</button>
+        <button class="sidebarLink" data-drawer-tab="risk" data-role="both" type="button">AI Risk &amp; Audit</button>
+        <button class="sidebarLink" data-drawer-tab="settings" data-role="both" type="button">Policy &amp; Health</button>
+      </nav>
+
+      <div class="sidebarFooter">
+        <div class="sidebarPills">
+          <span id="drawerRazorpayPill" class="pill">Razorpay demo</span>
+          <span id="drawerAiPill" class="pill">AI heuristic</span>
+        </div>
+        <div class="sidebarActions">
+          <button id="drawerNetworkBtn" class="ghostButton" type="button">Go Offline</button>
+          <button id="drawerRefreshBtn" class="ghostButton" type="button">Refresh</button>
+          <button id="drawerResetBtn" class="ghostButton dangerText" type="button">Reset</button>
+        </div>
+      </div>
+    </aside>
+
+    <!-- MOBILE STICKY BOTTOM APP NAVIGATION -->
+    <nav class="mobileBottomNav" aria-label="Mobile quick tabs">
+      <button class="bottomNavBtn bottomNavActive" data-bottom-tab="overview" data-role="customer" type="button">
+        <span class="bottomDot"></span>
+        <span>Home</span>
+      </button>
+      <button class="bottomNavBtn" data-bottom-tab="preload" data-role="customer" type="button">
+        <span class="bottomDot"></span>
+        <span>Preload</span>
+      </button>
+      <button class="bottomNavBtn" data-bottom-tab="pay" data-role="customer" type="button">
+        <span class="bottomDot"></span>
+        <span>QR Pay</span>
+      </button>
+      <button class="bottomNavBtn" data-bottom-tab="merchant" data-role="merchant" type="button">
+        <span class="bottomDot"></span>
+        <span>Scan QR</span>
+        <span id="bottomMerchantBadge" class="bottomBadge hidden">0</span>
+      </button>
+      <button class="bottomNavBtn" data-bottom-tab="receipts" data-role="merchant" type="button">
+        <span class="bottomDot"></span>
+        <span>Receipts</span>
+      </button>
+      <button class="bottomNavBtn" data-bottom-tab="risk" data-role="merchant" type="button">
+        <span class="bottomDot"></span>
+        <span>AI Risk</span>
+      </button>
+      <button id="bottomMenuBtn" class="bottomNavBtn" data-role="both" type="button">
+        <span class="bottomDot"></span>
+        <span>Menu</span>
+      </button>
+    </nav>
 
     <!-- RECEIPT MODAL -->
     <div id="receiptModal" class="modalBackdrop hidden" role="dialog" aria-modal="true" aria-labelledby="receiptTitle">
