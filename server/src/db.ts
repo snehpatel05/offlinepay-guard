@@ -102,6 +102,13 @@ db.exec(`
     created_at TEXT NOT NULL,
     PRIMARY KEY (user_id, seq)
   );
+
+  CREATE TABLE IF NOT EXISTS device_keys (
+    key_id TEXT PRIMARY KEY,
+    user_id TEXT NOT NULL,
+    public_key_pem TEXT NOT NULL,
+    created_at TEXT NOT NULL
+  );
 `);
 
 // Safe schema migration for existing SQLite databases created before seq/hash chaining.
@@ -135,6 +142,18 @@ if (walletCount.count === 0) {
     "GENESIS",
     now
   );
+}
+
+// Ensure active wallet key is always indexed in device_keys
+const activeWallet = db
+  .prepare("SELECT user_id, key_id, public_key_pem, updated_at FROM wallets WHERE user_id = ?")
+  .get("USER1") as
+  | { user_id: string; key_id: string; public_key_pem: string; updated_at: string }
+  | undefined;
+if (activeWallet) {
+  db.prepare(
+    "INSERT OR IGNORE INTO device_keys (key_id, user_id, public_key_pem, created_at) VALUES (?, ?, ?, ?)"
+  ).run(activeWallet.key_id, activeWallet.user_id, activeWallet.public_key_pem, activeWallet.updated_at);
 }
 
 const existingAuthority = db

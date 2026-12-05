@@ -1,12 +1,13 @@
 /* OfflinePay Guard — Service Worker for offline app shell resilience */
-const CACHE_NAME = "opg-shell-v2";
+const CACHE_NAME = "opg-shell-v3";
 const SHELL_ASSETS = [
   "/",
   "/index.html",
   "/styles.css",
   "/app.js",
   "/vendor/qrcode.js",
-  "/vendor/jsQR.js"
+  "/vendor/jsQR.js",
+  "/vendor/ed25519.js"
 ];
 
 self.addEventListener("install", (event) => {

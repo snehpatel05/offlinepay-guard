@@ -14,6 +14,7 @@ import {
   encodePacket,
   OfflinePacket,
   OfflinePayload,
+  packetChainHash,
   sha256Hex,
   signCertificate,
   signCompactCertificate,
@@ -78,7 +79,13 @@ const issueCompactCert = (wallet: ReturnType<typeof getWallet>) => {
   );
 };
 
-const getPublicKeyForUser = (userId: string) => {
+const getPublicKeyForUser = (userId: string, keyId?: string) => {
+  if (keyId) {
+    const devRow = db
+      .prepare("SELECT public_key_pem FROM device_keys WHERE user_id = ? AND key_id = ?")
+      .get(userId, keyId) as { public_key_pem: string } | undefined;
+    if (devRow?.public_key_pem) return devRow.public_key_pem;
+  }
   const row = db.prepare("SELECT public_key_pem FROM wallets WHERE user_id = ?").get(userId) as
     | { public_key_pem: string }
     | undefined;
@@ -220,12 +227,16 @@ app.post(
     }
 
     const nextKeyId = parsed.keyId ?? `USER1-DEV-${fingerprint.slice(0, 6).toUpperCase()}`;
+    const now = nowIso();
     db.prepare("UPDATE wallets SET public_key_pem = ?, key_id = ?, updated_at = ? WHERE user_id = ?").run(
       parsed.publicKeyPem,
       nextKeyId,
-      nowIso(),
+      now,
       "USER1"
     );
+    db.prepare(
+      "INSERT OR REPLACE INTO device_keys (key_id, user_id, public_key_pem, created_at) VALUES (?, ?, ?, ?)"
+    ).run(nextKeyId, "USER1", parsed.publicKeyPem, now);
     logAuditEvent(
       parsed.rotated ? "KEY_ROTATED" : "KEY_REGISTERED",
       "USER1",
@@ -604,7 +615,7 @@ app.post(
           createdAt: nowIso()
         });
 
-        const publicKey = getPublicKeyForUser(payload.userId);
+        const publicKey = getPublicKeyForUser(payload.userId, payload.keyId);
         const alreadyCentral = db
           .prepare("SELECT txn_id FROM central_transactions WHERE txn_id = ?")
           .get(payload.nonce);
@@ -690,7 +701,7 @@ app.post(
         }
 
         runningBalance -= payload.amountPaise;
-        const itemHash = sha256Hex(item.armored);
+        const itemHash = packetChainHash(packet);
         if (hasChainMeta) {
           const seqNum = payload.seq as number;
           db.prepare(

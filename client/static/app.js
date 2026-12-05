@@ -49,6 +49,15 @@ const publicKeyRawToSpkiPem = (rawPublicKeyBytes) => {
   return `-----BEGIN PUBLIC KEY-----\n${lines}\n-----END PUBLIC KEY-----\n`;
 };
 
+const spkiPemToRawBytes = (pem) => {
+  const body = pem
+    .replace(/-----BEGIN PUBLIC KEY-----/g, "")
+    .replace(/-----END PUBLIC KEY-----/g, "")
+    .replace(/\s+/g, "");
+  const der = base64ToBytes(body);
+  return der.slice(-32);
+};
+
 const spkiPemToCryptoKey = async (pem) => {
   const body = pem
     .replace(/-----BEGIN PUBLIC KEY-----/g, "")
@@ -56,6 +65,27 @@ const spkiPemToCryptoKey = async (pem) => {
     .replace(/\s+/g, "");
   const der = base64ToBytes(body);
   return crypto.subtle.importKey("spki", der, { name: "Ed25519" }, false, ["verify"]);
+};
+
+const verifyEd25519Raw = async (rawPub32, sigBytes, msgBytes) => {
+  if (window.crypto && window.crypto.subtle) {
+    try {
+      const key = await crypto.subtle.importKey(
+        "raw",
+        rawPub32,
+        { name: "Ed25519" },
+        false,
+        ["verify"]
+      );
+      return await crypto.subtle.verify({ name: "Ed25519" }, key, sigBytes, msgBytes);
+    } catch {
+      // Browser lacks WebCrypto Ed25519 (e.g., older iOS/Android/WebView); fall through to nobleEd25519
+    }
+  }
+  if (window.nobleEd25519 && typeof window.nobleEd25519.verifyAsync === "function") {
+    return await window.nobleEd25519.verifyAsync(sigBytes, msgBytes, rawPub32);
+  }
+  return false;
 };
 
 const canonicalJson = (input) => {
@@ -114,22 +144,41 @@ const idbPutKeyPair = async (record) => {
   });
 };
 
+const NOBLE_KEY_STORAGE = "opg_noble_fallback_key_v1";
+
 const generateDeviceKeyPair = async () => {
-  const keyPair = await crypto.subtle.generateKey({ name: "Ed25519" }, false, ["sign", "verify"]);
-  const publicKeyRaw = new Uint8Array(await crypto.subtle.exportKey("raw", keyPair.publicKey));
-  const record = {
-    privateKey: keyPair.privateKey,
-    publicKey: keyPair.publicKey,
-    publicKeyRaw
-  };
-  try {
-    await idbPutKeyPair(record);
-    keyCustodyLabel = "Non-Extractable (IndexedDB)";
-  } catch (err) {
-    console.warn("IndexedDB unavailable; keeping non-extractable key in memory:", err);
-    keyCustodyLabel = "Non-Extractable (Session Memory)";
+  if (window.crypto && window.crypto.subtle) {
+    try {
+      const keyPair = await crypto.subtle.generateKey({ name: "Ed25519" }, false, ["sign", "verify"]);
+      const publicKeyRaw = new Uint8Array(await crypto.subtle.exportKey("raw", keyPair.publicKey));
+      const record = {
+        privateKey: keyPair.privateKey,
+        publicKey: keyPair.publicKey,
+        publicKeyRaw
+      };
+      try {
+        await idbPutKeyPair(record);
+        keyCustodyLabel = "Non-Extractable (IndexedDB)";
+      } catch (err) {
+        console.warn("IndexedDB unavailable; keeping non-extractable key in memory:", err);
+        keyCustodyLabel = "Non-Extractable (Session Memory)";
+      }
+      return record;
+    } catch {
+      // Fall through to pure-JS Ed25519 when WebCrypto Ed25519 isn't supported
+    }
   }
-  return record;
+
+  if (window.nobleEd25519 && typeof window.nobleEd25519.keygenAsync === "function") {
+    const { secretKey, publicKey } = await window.nobleEd25519.keygenAsync();
+    localStorage.setItem(
+      NOBLE_KEY_STORAGE,
+      JSON.stringify({ s: bytesToBase64Url(secretKey), p: bytesToBase64Url(publicKey) })
+    );
+    keyCustodyLabel = "Software Ed25519 Fallback";
+    return { secretKeyRaw: secretKey, publicKeyRaw: publicKey };
+  }
+  throw new Error("No Ed25519 implementation available in this browser.");
 };
 
 const loadDeviceKeyPair = async () => {
@@ -146,24 +195,45 @@ const loadDeviceKeyPair = async () => {
   } catch (err) {
     console.warn("Could not read IndexedDB keystore:", err);
   }
+
+  const nobleRaw = localStorage.getItem(NOBLE_KEY_STORAGE);
+  if (nobleRaw) {
+    try {
+      const parsed = JSON.parse(nobleRaw);
+      keyCustodyLabel = "Software Ed25519 Fallback";
+      return {
+        secretKeyRaw: base64UrlToBytes(parsed.s),
+        publicKeyRaw: base64UrlToBytes(parsed.p)
+      };
+    } catch {
+      // Regenerate below
+    }
+  }
   return generateDeviceKeyPair();
 };
 
 const signPayloadLocally = async (payload) => {
   const bytes = new TextEncoder().encode(canonicalJson(payload));
-  const sigBuf = await crypto.subtle.sign({ name: "Ed25519" }, deviceKeyPair.privateKey, bytes);
-  return bytesToBase64Url(new Uint8Array(sigBuf));
+  if (deviceKeyPair.privateKey && window.crypto && window.crypto.subtle) {
+    const sigBuf = await crypto.subtle.sign({ name: "Ed25519" }, deviceKeyPair.privateKey, bytes);
+    return bytesToBase64Url(new Uint8Array(sigBuf));
+  }
+  if (deviceKeyPair.secretKeyRaw && window.nobleEd25519) {
+    const sigBytes = await window.nobleEd25519.signAsync(bytes, deviceKeyPair.secretKeyRaw);
+    return bytesToBase64Url(sigBytes);
+  }
+  throw new Error("Device signing key not ready.");
 };
 
 const verifyPacketLocally = async (packet, overridePublicKeyPem = null) => {
   try {
     const bytes = new TextEncoder().encode(canonicalJson(packet.payload));
     const sigBytes = base64UrlToBytes(packet.signature);
-    const keyToUse = overridePublicKeyPem
-      ? await spkiPemToCryptoKey(overridePublicKeyPem)
-      : deviceKeyPair && deviceKeyPair.publicKey;
-    if (!keyToUse) return false;
-    return await crypto.subtle.verify({ name: "Ed25519" }, keyToUse, sigBytes, bytes);
+    const rawPub = overridePublicKeyPem
+      ? spkiPemToRawBytes(overridePublicKeyPem)
+      : deviceKeyPair && deviceKeyPair.publicKeyRaw;
+    if (!rawPub || rawPub.length !== 32) return false;
+    return await verifyEd25519Raw(rawPub, sigBytes, bytes);
   } catch {
     return false;
   }
@@ -208,12 +278,16 @@ const verifyCertificateAndPacket = async (packet) => {
   // 1) Preferred: verify compact server-signed certificate embedded inside the packet itself
   if (packet.cert && packet.cert.payload && packet.cert.sig) {
     try {
-      const authKey = await spkiPemToCryptoKey(trusted.authorityPublicKeyPem);
+      const authRaw = spkiPemToRawBytes(trusted.authorityPublicKeyPem);
       const certBytes = new TextEncoder().encode(canonicalJson(packet.cert.payload));
       const certSig = base64UrlToBytes(packet.cert.sig);
-      const authValid = await crypto.subtle.verify({ name: "Ed25519" }, authKey, certSig, certBytes);
+      const authValid = await verifyEd25519Raw(authRaw, certSig, certBytes);
       if (!authValid) {
-        return { sigValid: false, certVerified: false, certReason: "Embedded server certificate signature invalid" };
+        return {
+          sigValid: false,
+          certVerified: false,
+          certReason: "Server Authority key mismatch — tap Refresh while online on both devices"
+        };
       }
       if (packet.cert.payload.t !== "CERT1" || packet.cert.payload.u !== packet.payload.userId) {
         return { sigValid: false, certVerified: false, certReason: "Embedded certificate userId mismatch" };
@@ -225,23 +299,21 @@ const verifyCertificateAndPacket = async (packet) => {
         return { sigValid: false, certVerified: false, certReason: "Exceeds certified offline limit" };
       }
 
-      const userPubKey = await crypto.subtle.importKey(
-        "raw",
-        base64UrlToBytes(packet.cert.payload.p),
-        { name: "Ed25519" },
-        false,
-        ["verify"]
-      );
+      const userPubRaw = base64UrlToBytes(packet.cert.payload.p);
       const pktBytes = new TextEncoder().encode(canonicalJson(packet.payload));
       const pktSig = base64UrlToBytes(packet.signature);
-      const sigValid = await crypto.subtle.verify({ name: "Ed25519" }, userPubKey, pktSig, pktBytes);
+      const sigValid = await verifyEd25519Raw(userPubRaw, pktSig, pktBytes);
       return {
         sigValid,
         certVerified: true,
         certReason: sigValid ? "Verified via Embedded Server-Signed Certificate" : "Packet signature invalid"
       };
-    } catch {
-      return { sigValid: false, certVerified: false, certReason: "Malformed embedded certificate" };
+    } catch (err) {
+      return {
+        sigValid: false,
+        certVerified: false,
+        certReason: `Certificate error: ${err && err.message ? err.message : "unknown"}`
+      };
     }
   }
 
@@ -281,11 +353,289 @@ const sha256Hex = async (value) => {
     .join("");
 };
 
+const B45_ALPHABET = "0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ $%*+-./:";
+
+const base45Encode = (bytes) => {
+  let out = "";
+  for (let i = 0; i < bytes.length; i += 2) {
+    if (i + 1 < bytes.length) {
+      let n = (bytes[i] << 8) | bytes[i + 1];
+      const e = Math.floor(n / 2025);
+      n %= 2025;
+      const d = Math.floor(n / 45);
+      const c = n % 45;
+      out += B45_ALPHABET[c] + B45_ALPHABET[d] + B45_ALPHABET[e];
+    } else {
+      const n = bytes[i];
+      out += B45_ALPHABET[n % 45] + B45_ALPHABET[Math.floor(n / 45)];
+    }
+  }
+  return out;
+};
+
+const base45Decode = (text) => {
+  const bytes = [];
+  for (let i = 0; i < text.length; ) {
+    if (i + 2 < text.length) {
+      const c = B45_ALPHABET.indexOf(text[i]);
+      const d = B45_ALPHABET.indexOf(text[i + 1]);
+      const e = B45_ALPHABET.indexOf(text[i + 2]);
+      if (c < 0 || d < 0 || e < 0) throw new Error("Invalid Base45 character");
+      const n = c + d * 45 + e * 2025;
+      if (n > 65535) throw new Error("Base45 overflow");
+      bytes.push(n >> 8, n & 0xff);
+      i += 3;
+    } else if (i + 1 < text.length) {
+      const c = B45_ALPHABET.indexOf(text[i]);
+      const d = B45_ALPHABET.indexOf(text[i + 1]);
+      if (c < 0 || d < 0) throw new Error("Invalid Base45 character");
+      const n = c + d * 45;
+      if (n > 255) throw new Error("Base45 overflow");
+      bytes.push(n);
+      i += 2;
+    } else {
+      throw new Error("Invalid Base45 length");
+    }
+  }
+  return new Uint8Array(bytes);
+};
+
+const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
+const HEX32_RE = /^[0-9a-f]{64}$/;
+
+const hexToBytes = (hex) => {
+  const out = new Uint8Array(hex.length / 2);
+  for (let i = 0; i < out.length; i++) out[i] = parseInt(hex.slice(i * 2, i * 2 + 2), 16);
+  return out;
+};
+
+const bytesToHex = (bytes) =>
+  Array.from(bytes)
+    .map((b) => b.toString(16).padStart(2, "0"))
+    .join("");
+
 const encodePacket = (packet) => `OPG1.${toBase64UrlString(canonicalJson(packet))}`;
+
+const encodeCompactPacket = (packet) => {
+  const p = packet.payload;
+  const issuedMs = Date.parse(p.issuedAt);
+  const expiresMs = Date.parse(p.expiresAt);
+  const offsetMs = expiresMs - issuedMs;
+  if (
+    !Number.isFinite(issuedMs) ||
+    !Number.isFinite(expiresMs) ||
+    offsetMs < 0 ||
+    offsetMs > 0xffffffff ||
+    p.amountPaise < 0 ||
+    p.amountPaise > 0xffffffff ||
+    p.previousBalancePaise < 0 ||
+    p.previousBalancePaise > 0xffffffff
+  ) {
+    return encodePacket(packet);
+  }
+  const sigBytes = base64UrlToBytes(packet.signature);
+  if (sigBytes.length !== 64) return encodePacket(packet);
+
+  const enc = new TextEncoder();
+  const parts = [];
+  const pushU8 = (v) => parts.push(new Uint8Array([v & 0xff]));
+  const pushU32 = (v) => {
+    const b = new Uint8Array(4);
+    new DataView(b.buffer).setUint32(0, v >>> 0, false);
+    parts.push(b);
+  };
+  const pushU48 = (v) => {
+    const b = new Uint8Array(6);
+    const dv = new DataView(b.buffer);
+    dv.setUint16(0, Math.floor(v / 0x100000000), false);
+    dv.setUint32(2, v >>> 0, false);
+    parts.push(b);
+  };
+  const pushStr = (s) => {
+    const b = enc.encode(s);
+    pushU8(b.length);
+    parts.push(b);
+  };
+
+  const hasCert = Boolean(packet.cert && packet.cert.payload && packet.cert.sig);
+  const hasSeq = typeof p.seq === "number";
+  const hasPrevHash = typeof p.prevHash === "string";
+  const isGenesis = p.prevHash === "GENESIS";
+  const isHexHash = Boolean(p.prevHash && HEX32_RE.test(p.prevHash));
+  const isUuidNonce = UUID_RE.test(p.nonce);
+
+  const flags =
+    (hasCert ? 0x01 : 0) |
+    (hasSeq ? 0x02 : 0) |
+    (isGenesis ? 0x04 : 0) |
+    (isHexHash ? 0x08 : 0) |
+    (isUuidNonce ? 0x10 : 0) |
+    (hasPrevHash ? 0x20 : 0);
+
+  pushU8(0x02);
+  pushU8(flags);
+  pushStr(p.userId);
+  pushStr(p.merchantId);
+  pushStr(p.keyId);
+  pushU32(p.amountPaise);
+  pushU32(p.previousBalancePaise);
+  pushU48(issuedMs);
+  pushU32(offsetMs);
+  if (hasSeq) pushU32(p.seq);
+  if (isUuidNonce) parts.push(hexToBytes(p.nonce.replace(/-/g, "")));
+  else pushStr(p.nonce);
+  if (hasPrevHash && !isGenesis) {
+    if (isHexHash) parts.push(hexToBytes(p.prevHash));
+    else pushStr(p.prevHash);
+  }
+  parts.push(sigBytes);
+
+  if (hasCert) {
+    const cp = packet.cert.payload;
+    const cPub = base64UrlToBytes(cp.p);
+    const cSig = base64UrlToBytes(packet.cert.sig);
+    const cExp = Date.parse(cp.e);
+    if (cPub.length !== 32 || cSig.length !== 64 || !Number.isFinite(cExp)) {
+      return encodePacket(packet);
+    }
+    pushU8(cp.u === p.userId ? 1 : 0);
+    if (cp.u !== p.userId) pushStr(cp.u);
+    pushU8(cp.k === p.keyId ? 1 : 0);
+    if (cp.k !== p.keyId) pushStr(cp.k);
+    parts.push(cPub);
+    pushU32(cp.m);
+    pushU48(cExp);
+    parts.push(cSig);
+  }
+
+  const totalLen = parts.reduce((sum, arr) => sum + arr.length, 0);
+  const full = new Uint8Array(totalLen);
+  let pos = 0;
+  parts.forEach((arr) => {
+    full.set(arr, pos);
+    pos += arr.length;
+  });
+  return `OPG2:${base45Encode(full)}`;
+};
+
+const decodeCompactPacket = (armored) => {
+  const buf = base45Decode(armored.slice(5));
+  const dv = new DataView(buf.buffer, buf.byteOffset, buf.byteLength);
+  const dec = new TextDecoder();
+  let offset = 0;
+  const readU8 = () => {
+    if (offset >= buf.length) throw new Error("Truncated packet");
+    return buf[offset++];
+  };
+  const readU32 = () => {
+    if (offset + 4 > buf.length) throw new Error("Truncated packet");
+    const v = dv.getUint32(offset, false);
+    offset += 4;
+    return v;
+  };
+  const readU48 = () => {
+    if (offset + 6 > buf.length) throw new Error("Truncated packet");
+    const hi = dv.getUint16(offset, false);
+    const lo = dv.getUint32(offset + 2, false);
+    offset += 6;
+    return hi * 0x100000000 + lo;
+  };
+  const readBytes = (len) => {
+    if (offset + len > buf.length) throw new Error("Truncated packet");
+    const slice = buf.slice(offset, offset + len);
+    offset += len;
+    return slice;
+  };
+  const readStr = () => dec.decode(readBytes(readU8()));
+
+  const version = readU8();
+  if (version !== 0x02) throw new Error("Unsupported OPG2 version");
+  const flags = readU8();
+  const hasCert = (flags & 0x01) !== 0;
+  const hasSeq = (flags & 0x02) !== 0;
+  const isGenesis = (flags & 0x04) !== 0;
+  const isHexHash = (flags & 0x08) !== 0;
+  const isUuidNonce = (flags & 0x10) !== 0;
+  const hasPrevHash = (flags & 0x20) !== 0;
+
+  const userId = readStr();
+  const merchantId = readStr();
+  const keyId = readStr();
+  const amountPaise = readU32();
+  const previousBalancePaise = readU32();
+  const issuedMs = readU48();
+  const offsetMs = readU32();
+  const seq = hasSeq ? readU32() : undefined;
+
+  let nonce;
+  if (isUuidNonce) {
+    const h = bytesToHex(readBytes(16));
+    nonce = `${h.slice(0, 8)}-${h.slice(8, 12)}-${h.slice(12, 16)}-${h.slice(16, 20)}-${h.slice(20)}`;
+  } else {
+    nonce = readStr();
+  }
+
+  let prevHash;
+  if (hasPrevHash) {
+    if (isGenesis) prevHash = "GENESIS";
+    else if (isHexHash) prevHash = bytesToHex(readBytes(32));
+    else prevHash = readStr();
+  }
+
+  const signature = bytesToBase64Url(readBytes(64));
+  const payload = {
+    type: "OFFLINE_IOU",
+    version: 1,
+    userId,
+    merchantId,
+    amountPaise,
+    currency: "INR",
+    nonce,
+    issuedAt: new Date(issuedMs).toISOString(),
+    expiresAt: new Date(issuedMs + offsetMs).toISOString(),
+    previousBalancePaise,
+    keyId,
+    ...(seq !== undefined ? { seq } : {}),
+    ...(prevHash !== undefined ? { prevHash } : {})
+  };
+
+  let cert;
+  if (hasCert) {
+    const uSame = readU8() === 1;
+    const u = uSame ? userId : readStr();
+    const kSame = readU8() === 1;
+    const k = kSame ? keyId : readStr();
+    const p = bytesToBase64Url(readBytes(32));
+    const m = readU32();
+    const e = new Date(readU48()).toISOString();
+    const sig = bytesToBase64Url(readBytes(64));
+    cert = { payload: { t: "CERT1", u, k, p, m, e }, sig };
+  }
+
+  return {
+    payload,
+    signature,
+    algorithm: "Ed25519",
+    ...(cert ? { cert } : {})
+  };
+};
+
+const isPacketString = (str) =>
+  typeof str === "string" && (str.startsWith("OPG1.") || str.startsWith("OPG2:"));
+
 const decodePacket = (armored) => {
+  if (armored.startsWith("OPG2:")) return decodeCompactPacket(armored);
   if (!armored.startsWith("OPG1.")) throw new Error("Unsupported packet format");
   return JSON.parse(fromBase64UrlString(armored.slice(5)));
 };
+
+const toQrArmored = (armored) => {
+  if (armored.startsWith("OPG2:")) return armored;
+  return encodeCompactPacket(decodePacket(armored));
+};
+
+const packetChainHash = (packet) =>
+  sha256Hex(canonicalJson({ payload: packet.payload, signature: packet.signature }));
 
 /* ---------------------------------------------------------------
    SECTION 2: Isolated Customer & Merchant Local Storage + Policy
@@ -597,20 +947,28 @@ const downloadFile = (filename, content, mimeType) => {
    SECTION 4: Real QR Code SVG Generator & Live Camera Scanner
    --------------------------------------------------------------- */
 
-const buildQrSvgElement = (text) => {
+const buildQrSvgElement = (armoredOrQrText) => {
   if (typeof window.qrcode !== "function") return null;
 
+  let qrText = armoredOrQrText;
+  try {
+    qrText = toQrArmored(armoredOrQrText);
+  } catch {
+    qrText = armoredOrQrText;
+  }
+
+  const isCompact = qrText.startsWith("OPG2:");
   let qr = null;
-  const levels = text.length > 650 ? ["L"] : ["M", "L"];
+  const levels = isCompact ? ["M", "L"] : qrText.length > 650 ? ["L"] : ["M", "L"];
   for (const level of levels) {
     try {
       const candidate = window.qrcode(0, level);
-      candidate.addData(text, "Byte");
+      candidate.addData(qrText, isCompact ? "Alphanumeric" : "Byte");
       candidate.make();
       qr = candidate;
       break;
     } catch {
-      // Fall back from M to L for longer payloads
+      // Fall back from M to L
     }
   }
   if (!qr) return null;
@@ -642,14 +1000,14 @@ const buildQrSvgElement = (text) => {
   }
   const path = document.createElementNS(ns, "path");
   path.setAttribute("d", parts.join(""));
-  path.setAttribute("fill", "#17201d");
+  path.setAttribute("fill", "#000000");
   svg.appendChild(path);
 
   return svg;
 };
 
 const openFullscreenQr = (armored) => {
-  if (!armored || !armored.startsWith("OPG1.")) {
+  if (!isPacketString(armored)) {
     toast("Generate a valid signed packet first.", "info");
     return;
   }
@@ -671,8 +1029,18 @@ const openFullscreenQr = (armored) => {
 
 let qrStream = null;
 let qrScanTimer = null;
+let nativeBarcodeDetector = null;
+let qrScanFrameCount = 0;
 const qrOffscreenCanvas = document.createElement("canvas");
 const qrOffscreenCtx = qrOffscreenCanvas.getContext("2d", { willReadFrequently: true });
+
+if (typeof window.BarcodeDetector === "function") {
+  try {
+    nativeBarcodeDetector = new window.BarcodeDetector({ formats: ["qr_code"] });
+  } catch {
+    nativeBarcodeDetector = null;
+  }
+}
 
 const stopQrScanner = () => {
   if (qrScanTimer) {
@@ -700,8 +1068,8 @@ const clearActivePacketUi = (statusMessage = "Packet hash appears after generati
 
 const handleDecodedQrText = async (rawText) => {
   const trimmed = String(rawText || "").trim();
-  if (!trimmed.startsWith("OPG1.")) {
-    elements.qrScanStatus.textContent = "QR detected, but not an OPG1 payment packet.";
+  if (!isPacketString(trimmed)) {
+    elements.qrScanStatus.textContent = "QR detected, but not an OfflinePay payment QR.";
     return false;
   }
   stopQrScanner();
@@ -725,25 +1093,61 @@ const handleDecodedQrText = async (rawText) => {
 
 const scanVideoLoop = async () => {
   if (!qrStream || elements.qrVideo.readyState < 2) {
-    if (qrStream) qrScanTimer = window.setTimeout(scanVideoLoop, 140);
+    if (qrStream) qrScanTimer = window.setTimeout(scanVideoLoop, 50);
     return;
   }
 
+  qrScanFrameCount += 1;
+
+  // 1) Hardware-accelerated BarcodeDetector first (Chrome / Android / Edge — <20ms)
+  if (nativeBarcodeDetector) {
+    try {
+      const hits = await nativeBarcodeDetector.detect(elements.qrVideo);
+      for (const hit of hits) {
+        if (hit && hit.rawValue) {
+          const accepted = await handleDecodedQrText(hit.rawValue);
+          if (accepted) return;
+        }
+      }
+    } catch {
+      // Fallback to jsQR below if native detector errors on a frame
+    }
+  }
+
+  // 2) Fast cropped jsQR fallback (Safari / Firefox / backup)
   const vw = elements.qrVideo.videoWidth;
   const vh = elements.qrVideo.videoHeight;
   if (vw > 0 && vh > 0 && typeof window.jsQR === "function") {
-    qrOffscreenCanvas.width = vw;
-    qrOffscreenCanvas.height = vh;
-    qrOffscreenCtx.drawImage(elements.qrVideo, 0, 0, vw, vh);
-    const imgData = qrOffscreenCtx.getImageData(0, 0, vw, vh);
-    const decoded = window.jsQR(imgData.data, vw, vh, { inversionAttempts: "attemptBoth" });
+    const cropSrc = Math.round(Math.min(vw, vh) * 0.78);
+    const sx = Math.round((vw - cropSrc) / 2);
+    const sy = Math.round((vh - cropSrc) / 2);
+    const targetDim = Math.min(480, cropSrc);
+
+    qrOffscreenCanvas.width = targetDim;
+    qrOffscreenCanvas.height = targetDim;
+    qrOffscreenCtx.drawImage(elements.qrVideo, sx, sy, cropSrc, cropSrc, 0, 0, targetDim, targetDim);
+    const imgData = qrOffscreenCtx.getImageData(0, 0, targetDim, targetDim);
+    const mode = qrScanFrameCount % 8 === 0 ? "onlyInvert" : "dontInvert";
+    let decoded = window.jsQR(imgData.data, targetDim, targetDim, { inversionAttempts: mode });
+
+    // Every 10th frame, also try full-frame in case user held phone slightly wide
+    if (!decoded && qrScanFrameCount % 10 === 0) {
+      const fw = Math.min(640, vw);
+      const fh = Math.round((vh / vw) * fw);
+      qrOffscreenCanvas.width = fw;
+      qrOffscreenCanvas.height = fh;
+      qrOffscreenCtx.drawImage(elements.qrVideo, 0, 0, fw, fh);
+      const fullImg = qrOffscreenCtx.getImageData(0, 0, fw, fh);
+      decoded = window.jsQR(fullImg.data, fw, fh, { inversionAttempts: "dontInvert" });
+    }
+
     if (decoded && decoded.data) {
       const accepted = await handleDecodedQrText(decoded.data);
       if (accepted) return;
     }
   }
 
-  if (qrStream) qrScanTimer = window.setTimeout(scanVideoLoop, 140);
+  if (qrStream) qrScanTimer = window.setTimeout(scanVideoLoop, 45);
 };
 
 const startQrScanner = async () => {
@@ -753,15 +1157,23 @@ const startQrScanner = async () => {
   }
   try {
     qrStream = await navigator.mediaDevices.getUserMedia({
-      video: { facingMode: { ideal: "environment" }, width: { ideal: 1280 }, height: { ideal: 720 } },
+      video: {
+        facingMode: { ideal: "environment" },
+        width: { ideal: 1280 },
+        height: { ideal: 720 },
+        focusMode: { ideal: "continuous" }
+      },
       audio: false
     });
+    qrScanFrameCount = 0;
     elements.qrVideo.srcObject = qrStream;
     await elements.qrVideo.play();
     elements.qrScannerBox.classList.remove("hidden");
     elements.stopQrScanBtn.classList.remove("hidden");
     elements.startQrScanBtn.classList.add("hidden");
-    elements.qrScanStatus.textContent = "Point camera at customer's OfflinePay QR code...";
+    elements.qrScanStatus.textContent = nativeBarcodeDetector
+      ? "Scanning (Fast Hardware QR) — point camera at QR..."
+      : "Scanning (Fast Crop) — center QR inside frame...";
     scanVideoLoop();
   } catch (err) {
     stopQrScanner();
@@ -770,7 +1182,7 @@ const startQrScanner = async () => {
 };
 
 const scanQrImageFile = async (file) => {
-  if (!file || typeof window.jsQR !== "function") return;
+  if (!file) return;
   const url = URL.createObjectURL(file);
   try {
     const img = new Image();
@@ -780,6 +1192,21 @@ const scanQrImageFile = async (file) => {
       img.src = url;
     });
 
+    if (nativeBarcodeDetector) {
+      try {
+        const hits = await nativeBarcodeDetector.detect(img);
+        if (hits && hits.length && hits[0].rawValue) {
+          await handleDecodedQrText(hits[0].rawValue);
+          return;
+        }
+      } catch {
+        // Fall back to jsQR
+      }
+    }
+
+    if (typeof window.jsQR !== "function") {
+      throw new Error("QR image decoder unavailable.");
+    }
     const maxDim = 1200;
     const scale = Math.min(1, maxDim / Math.max(img.width, img.height));
     const w = Math.max(1, Math.round(img.width * scale));
@@ -856,7 +1283,7 @@ window.addEventListener("hashchange", () => {
    --------------------------------------------------------------- */
 
 const renderTerminalQr = (armored) => {
-  if (!armored || !armored.startsWith("OPG1.")) {
+  if (!isPacketString(armored)) {
     elements.terminalQrBox.classList.add("hidden");
     elements.terminalQrBox.innerHTML = "";
     elements.showFullscreenQrBtn.classList.add("hidden");
@@ -1064,6 +1491,24 @@ const handleGenerate = async () => {
       throw new Error("Insufficient offline sub-wallet balance.");
     }
 
+    // Ensure our compact server-signed cert matches our active public key
+    const myPubB64u = bytesToBase64Url(deviceKeyPair.publicKeyRaw);
+    let trusted = loadTrustedCerts();
+    if (!trusted || !trusted.compactCert || trusted.compactCert.payload.p !== myPubB64u) {
+      if (isOnline) {
+        const pem = publicKeyRawToSpkiPem(deviceKeyPair.publicKeyRaw);
+        const res = await postJson("/api/wallet/register-key", { publicKeyPem: pem });
+        if (res.keyId && appState && appState.wallet) appState.wallet.keyId = res.keyId;
+        keyRegistered = true;
+        if (res.authorityPublicKeyPem && res.deviceCertificate && res.compactCert) {
+          saveTrustedCerts(res.authorityPublicKeyPem, res.deviceCertificate, res.compactCert);
+        }
+        trusted = loadTrustedCerts();
+      } else {
+        throw new Error("Device certificate out of sync with key — click Refresh once while online.");
+      }
+    }
+
     const expiryMinutes = Number(loadPolicy().expiryMinutes || 10);
     const issuedAt = new Date();
     const expiresAt = new Date(issuedAt.getTime() + expiryMinutes * 60 * 1000);
@@ -1082,13 +1527,15 @@ const handleGenerate = async () => {
       issuedAt: issuedAt.toISOString(),
       expiresAt: expiresAt.toISOString(),
       previousBalancePaise: customer.balancePaise,
-      keyId: (appState && appState.wallet && appState.wallet.keyId) || "USER1-DEVICE-ED25519",
+      keyId:
+        (trusted && trusted.compactCert && trusted.compactCert.payload.k) ||
+        (appState && appState.wallet && appState.wallet.keyId) ||
+        "USER1-DEVICE-ED25519",
       seq: nextSeq,
       prevHash
     };
 
     const signature = await signPayloadLocally(payload);
-    const trusted = loadTrustedCerts();
     const packet = {
       payload,
       signature,
@@ -1096,7 +1543,7 @@ const handleGenerate = async () => {
       ...(trusted && trusted.compactCert ? { cert: trusted.compactCert } : {})
     };
     const armored = encodePacket(packet);
-    const packetHash = await sha256Hex(armored);
+    const packetHash = await packetChainHash(packet);
 
     customer.balancePaise -= amountPaise;
     customer.localSeq = nextSeq;
@@ -1270,7 +1717,7 @@ const getMerchantName = (id) => {
 
 const renderPosQrCard = async (armored) => {
   elements.posTokenPreview.innerHTML = "";
-  if (!armored || !armored.startsWith("OPG1.")) {
+  if (!isPacketString(armored)) {
     const div = document.createElement("div");
     div.className = "tokenPlaceholder";
     div.textContent =
@@ -1347,9 +1794,12 @@ const renderMerchantPos = () => {
   elements.posMerchantLabel.textContent = getMerchantName(activeMerchant);
 
   const trusted = loadTrustedCerts();
-  if (trusted && trusted.deviceCertificate && Date.parse(trusted.deviceCertificate.payload.expiresAt) > Date.now()) {
+  if (trusted && trusted.authorityPublicKeyPem && trusted.deviceCertificate && Date.parse(trusted.deviceCertificate.payload.expiresAt) > Date.now()) {
     elements.posCertBadge.textContent = "Cert Cached";
     elements.posCertBadge.className = "tableBadge";
+    sha256Hex(trusted.authorityPublicKeyPem).then((fp) => {
+      elements.posCertBadge.textContent = `Cert Cached · ${fp.slice(0, 6).toUpperCase()}`;
+    }).catch(() => {});
   } else {
     elements.posCertBadge.textContent = "Cert Missing";
     elements.posCertBadge.className = "tableBadge danger";
