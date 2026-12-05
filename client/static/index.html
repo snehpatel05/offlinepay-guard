@@ -3,7 +3,11 @@
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="theme-color" content="#135649" />
     <title>OfflinePay Guard</title>
+    <link rel="icon" type="image/png" href="/brand/opg-shield.png" />
+    <link rel="apple-touch-icon" href="/brand/opg-app-icon.png" />
+    <link rel="manifest" href="/manifest.webmanifest" />
     <link rel="stylesheet" href="/styles.css" />
   </head>
   <body>
@@ -14,7 +18,7 @@
           <div class="bankLeftGroup">
             <button id="mobileMenuBtn" class="mobileMenuBtn" type="button" aria-label="Open menu">☰</button>
             <a href="#overview" class="bankBrand" id="brandHomeLink">
-              <span class="brandMark">OP</span>
+              <img src="/brand/opg-app-icon.png" alt="OfflinePay Guard" class="brandLogoImg" />
               <div>
                 <strong>OfflinePay Guard</strong>
                 <span>Signed Offline Banking</span>
@@ -102,6 +106,7 @@
         <section class="heroBand">
           <div class="heroCopy">
             <div class="brandRow">
+              <img src="/brand/opg-app-icon.png" alt="" class="heroBrandIcon" />
               <span class="heroModeTag" id="heroModeTag">Customer Banking Portal</span>
             </div>
             <h1>Signed offline payments with Razorpay preload and AI reconciliation.</h1>
@@ -447,6 +452,10 @@
               <span class="panelIcon">QR</span>
             </div>
             <div class="packetVisual" id="pagePayQrStage">
+              <div class="voucherBrandBar">
+                <img src="/brand/opg-wordmark-light.png" alt="OfflinePay Guard" class="wordmarkLightSm" />
+                <span class="tableBadge">Offline QR IOU</span>
+              </div>
               <div id="pageQrBox" class="terminalQrBox hidden"></div>
               <div id="pageQrMeta" class="mutedCopy">Generate a payment on the left to display a crisp QR code for Merchant Mode.</div>
               <div class="packetActions" style="margin-top: 6px;">
@@ -652,7 +661,7 @@
                 <span class="stepLabel">Web Crypto Ed25519</span>
                 <h2>Device Key Vault</h2>
               </div>
-              <span class="panelIcon">KEY</span>
+              <img src="/brand/opg-shield.png" alt="Verified key protection" class="panelShieldBadge" />
             </div>
             <div class="kvList">
               <div><span>Key ID</span><strong id="secKeyId">—</strong></div>
@@ -677,7 +686,7 @@
                 <span class="stepLabel">Real-World Threat Lab</span>
                 <h2>Offline Failure &amp; Attack Simulator</h2>
               </div>
-              <span class="panelIcon">GUARD</span>
+              <img src="/brand/opg-shield.png" alt="OfflinePay Threat Guard" class="panelShieldBadge" />
             </div>
             <p class="mutedCopy">
               Test how OfflinePay Guard handles real-world failure modes before settlement. Uses the current packet or builds a synthetic test vector locally.
@@ -734,7 +743,7 @@
                 <span class="stepLabel">Reconciliation Intelligence</span>
                 <h2>Latest Batch Risk Assessment</h2>
               </div>
-              <span class="panelIcon">RISK</span>
+              <img src="/brand/opg-shield.png" alt="AI Risk Shield" class="panelShieldBadge" />
             </div>
             <div id="riskDetailCard" class="riskDetailCard">
               <p class="mutedCopy">No reconciliation batch has been analyzed yet. Sync pending transactions from Terminal or Merchant POS to generate a report.</p>
@@ -879,6 +888,13 @@
           </article>
         </section>
       </section>
+      <footer class="bankFooter" aria-label="OfflinePay Guard security footer">
+        <img src="/brand/opg-wordmark-dark.png" alt="OfflinePay Guard" class="bankFooterLogo" />
+        <div class="bankFooterMeta">
+          <strong>Signed Offline Banking Portal</strong>
+          <span>Ed25519 Client Signatures · Nonce Replay Guard · Gemini AI Reconciliation</span>
+        </div>
+      </footer>
     </main>
 
     <!-- MOBILE SLIDE-OUT SIDEBAR DRAWER -->
@@ -886,7 +902,7 @@
     <aside id="mobileSidebar" class="mobileSidebar" aria-label="Mobile navigation">
       <div class="sidebarHead">
         <div class="bankBrand">
-          <span class="brandMark">OP</span>
+          <img src="/brand/opg-app-icon.png" alt="OfflinePay Guard" class="brandLogoImg" />
           <div>
             <strong>OfflinePay Guard</strong>
             <span id="drawerSubLabel">Customer Mode</span>
@@ -968,10 +984,14 @@
       <div class="modalCard">
         <div class="panelHeader">
           <div>
+            <img src="/brand/opg-wordmark-light.png" alt="OfflinePay Guard" class="wordmarkLightSm" style="margin-bottom: 6px;" />
             <span class="stepLabel">Cryptographic Receipt</span>
             <h2 id="receiptTitle">Offline IOU Voucher</h2>
           </div>
-          <button id="closeReceiptBtn" class="ghostButton" type="button">Close</button>
+          <div class="receiptSealGroup">
+            <img src="/brand/opg-shield.png" alt="Signed voucher" class="receiptSealIcon" />
+            <button id="closeReceiptBtn" class="ghostButton" type="button">Close</button>
+          </div>
         </div>
         <div id="receiptBody" class="kvList"></div>
         <label style="margin-top: 14px;">Packet / Reference</label>
@@ -984,6 +1004,7 @@
       <div class="modalCard qrModalCard">
         <div class="panelHeader">
           <div>
+            <img src="/brand/opg-wordmark-light.png" alt="OfflinePay Guard" class="wordmarkLightSm" style="margin-bottom: 6px;" />
             <span class="stepLabel">Offline Customer Handoff</span>
             <h2 id="qrModalTitle">Scan with Merchant Device</h2>
           </div>

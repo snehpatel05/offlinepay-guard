@@ -1,0 +1,23 @@
+{
+  "name": "OfflinePay Guard",
+  "short_name": "OfflinePay",
+  "description": "Signed offline payments with Razorpay preload, local verification, and Gemini AI reconciliation.",
+  "start_url": "/",
+  "display": "standalone",
+  "background_color": "#f4f7f5",
+  "theme_color": "#135649",
+  "icons": [
+    {
+      "src": "/brand/opg-app-icon.png",
+      "sizes": "150x150",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "/brand/opg-shield.png",
+      "sizes": "123x150",
+      "type": "image/png",
+      "purpose": "any"
+    }
+  ]
+}

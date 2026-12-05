@@ -1,3 +1,11 @@
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="brand/opg-wordmark-dark.png" />
+    <source media="(prefers-color-scheme: light)" srcset="brand/opg-wordmark-light.png" />
+    <img src="brand/opg-wordmark-light.png" alt="OfflinePay Guard" height="54" />
+  </picture>
+</p>
+
 # Razorpay AI Buildathon Submission Notes
 
 ## Project Name

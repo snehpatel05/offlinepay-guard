@@ -1,6 +1,10 @@
 <div align="center">
 
-# 🔒 OfflinePay Guard
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/brand/opg-wordmark-dark.png" />
+  <source media="(prefers-color-scheme: light)" srcset="docs/brand/opg-wordmark-light.png" />
+  <img src="docs/brand/opg-wordmark-light.png" alt="OfflinePay Guard" height="62" />
+</picture>
 
 ### The network can drop. The signature can't.
 
@@ -121,11 +125,12 @@ Everything inside the offline boundary — signing and merchant verification —
 ```text
 .
 ├── client/
-│   └── static/              # Judge-facing frontend
+│   └── static/              # Frontend, PWA manifest, brand assets, offline SW
 ├── server/
 │   └── src/                 # Express API, crypto, DB, Razorpay, AI risk
 ├── docs/
 │   ├── SUBMISSION.md        # Buildathon submission notes
+│   ├── brand/               # App icon, shield emblem, light & dark wordmarks
 │   └── screenshots/         # GIF + screenshots referenced above
 ├── .env.example             # Safe template only
 ├── .gitignore
@@ -264,7 +269,9 @@ POST /api/demo/reset
 
 <div align="center">
 
-## 💡 The Pitch
+<img src="docs/brand/opg-app-icon.png" alt="OfflinePay Guard" width="54" />
+
+## The Pitch
 
 OfflinePay Guard isn't trying to replace UPI. It's answering one focused question:
 

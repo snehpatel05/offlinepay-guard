@@ -1,10 +1,15 @@
 /* OfflinePay Guard — Service Worker for offline app shell resilience */
-const CACHE_NAME = "opg-shell-v10";
+const CACHE_NAME = "opg-shell-v12";
 const SHELL_ASSETS = [
   "/",
   "/index.html",
   "/styles.css",
   "/app.js",
+  "/manifest.webmanifest",
+  "/brand/opg-app-icon.png",
+  "/brand/opg-shield.png",
+  "/brand/opg-wordmark-light.png",
+  "/brand/opg-wordmark-dark.png",
   "/vendor/qrcode.js",
   "/vendor/qr-scanner.legacy.min.js",
   "/vendor/ed25519.js"
