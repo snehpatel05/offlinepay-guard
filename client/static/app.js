@@ -1361,11 +1361,39 @@ const refresh = async () => {
   appState = state;
 
   const customer = loadCustomerState();
+  const settledIds = new Set([
+    ...((state.centralTransactions || []).map((t) => t.txn_id)),
+    ...((state.customerLedger || []).map((t) => t.txn_id)),
+    ...((state.merchantTransactions || [])
+      .filter((t) => t.status === "SYNCED" || t.status === "REJECTED_SYNC")
+      .map((t) => t.txn_id))
+  ]);
+
+  const serverWasReset =
+    state.wallet.balancePaise === 0 &&
+    (state.preloads || []).length === 0 &&
+    (state.customerLedger || []).length === 0 &&
+    (state.centralTransactions || []).length === 0 &&
+    (state.wallet.lastSyncedSeq || 0) === 0;
+
+  if (serverWasReset && customer.pendingCustomerDebits.length > 0) {
+    customer.pendingCustomerDebits = [];
+    customer.localSeq = 0;
+    customer.localPrevHash = "GENESIS";
+    saveCustomerState(customer);
+  } else if (customer.pendingCustomerDebits.length > 0) {
+    const remaining = customer.pendingCustomerDebits.filter((entry) => !settledIds.has(entry.txn_id));
+    if (remaining.length !== customer.pendingCustomerDebits.length) {
+      customer.pendingCustomerDebits = remaining;
+      saveCustomerState(customer);
+    }
+  }
+
   const stillPendingDebit = customer.pendingCustomerDebits.reduce(
     (sum, entry) => sum + Number(entry.amount_paise || 0),
     0
   );
-  syncLocalBalanceFromServer(state.wallet.balancePaise - stillPendingDebit);
+  syncLocalBalanceFromServer(Math.max(0, state.wallet.balancePaise - stillPendingDebit));
 
   if (customer.pendingCustomerDebits.length === 0) {
     const updatedCustomer = loadCustomerState();
