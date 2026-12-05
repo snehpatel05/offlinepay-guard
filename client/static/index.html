@@ -7,64 +7,188 @@
     <link rel="stylesheet" href="/styles.css" />
   </head>
   <body>
-    <main class="appShell">
-      <section class="heroBand">
-        <div class="heroCopy">
-          <div class="brandRow">
+    <!-- TIER 1: BANKING HEADER BAR WITH EXPLICIT ROLE SWITCHER -->
+    <header class="bankHeader">
+      <div class="bankTopBar">
+        <div class="bankTopInner">
+          <a href="#overview" class="bankBrand" id="brandHomeLink">
             <span class="brandMark">OP</span>
-            <span>OfflinePay Guard</span>
-          </div>
-          <h1>Signed offline payments with Razorpay preload and AI reconciliation.</h1>
-          <p>
-            Preload online, pay offline with cryptographic IOUs, validate on merchant device,
-            then sync safely when the network returns.
-          </p>
-        </div>
-        <div class="heroStats">
-          <div><span>Wallet</span><strong id="walletBalance">₹0</strong></div>
-          <div><span>Offline Limit</span><strong id="offlineLimit">₹500</strong></div>
-          <div><span>Pending Sync</span><strong id="pendingCount">0</strong></div>
-        </div>
-      </section>
+            <div>
+              <strong>OfflinePay Guard</strong>
+              <span>Signed Offline Banking</span>
+            </div>
+          </a>
 
+          <div class="roleSwitcherWrap" role="group" aria-label="Active device mode">
+            <span class="roleLabel">You are in</span>
+            <div class="roleSegmented">
+              <button id="customerModeBtn" class="roleSegmentBtn roleSegmentActive" type="button">
+                Customer Mode
+              </button>
+              <button id="merchantModeBtn" class="roleSegmentBtn" type="button">
+                Merchant Mode
+              </button>
+            </div>
+          </div>
+
+          <div class="bankHeaderControls">
+            <span id="networkPill" class="hdrPill hdrPillOnline">Online</span>
+            <button id="networkBtn" class="hdrBtn" type="button">Go Offline</button>
+            <button id="refreshBtn" class="hdrBtn" type="button">Refresh</button>
+            <button id="resetBtn" class="hdrBtn hdrBtnDanger" type="button">Reset</button>
+          </div>
+        </div>
+      </div>
+
+      <!-- TIER 2: SERVICE NAVIGATION BAR (ADAPTS TO CUSTOMER vs MERCHANT MODE) -->
+      <nav class="bankMenuBar" aria-label="Service sections">
+        <div class="bankMenuInner">
+          <button class="tabButton tabActive" data-tab="overview" data-role="customer" type="button">
+            <span>Overview</span>
+          </button>
+          <button class="tabButton" data-tab="preload" data-role="customer" type="button">
+            <span>Preload Wallet</span>
+          </button>
+          <button class="tabButton" data-tab="pay" data-role="customer" type="button">
+            <span>Pay Offline (QR)</span>
+          </button>
+          <button class="tabButton" data-tab="merchant" data-role="merchant" type="button">
+            <span>Merchant POS</span>
+            <span id="merchantTabBadge" class="tabCount hidden">0</span>
+          </button>
+          <button class="tabButton" data-tab="receipts" data-role="merchant" type="button">
+            <span>Receipts &amp; Ledger</span>
+          </button>
+          <button class="tabButton" data-tab="security" data-role="both" type="button">
+            <span>Security &amp; Keys</span>
+          </button>
+          <button class="tabButton" data-tab="risk" data-role="both" type="button">
+            <span>AI Risk &amp; Audit</span>
+          </button>
+          <button class="tabButton" data-tab="settings" data-role="both" type="button">
+            <span>Policy &amp; Health</span>
+          </button>
+        </div>
+      </nav>
+    </header>
+
+    <main class="appShell">
+      <!-- STATUS STRIP (RAZORPAY + AI ENGINE + ACTIVE MODE BADGE) -->
       <section class="controlStrip">
         <div class="statusCluster">
+          <span id="rolePill" class="pill pillActive">Customer Mode · Pay &amp; Preload</span>
           <span id="razorpayPill" class="pill">Razorpay demo</span>
           <span id="aiPill" class="pill">AI heuristic</span>
-          <span id="networkPill" class="pill pillActive">Online mode</span>
-          <span id="rolePill" class="pill">Dual Demo</span>
         </div>
         <div class="stripActions">
-          <button id="switchRoleBtn" class="ghostButton" type="button">Merchant Mode</button>
-          <button id="refreshBtn" class="ghostButton" type="button">Refresh</button>
-          <button id="networkBtn" class="ghostButton" type="button">Go Offline</button>
-          <button id="resetBtn" class="ghostButton dangerText" type="button">Reset</button>
+          <button id="switchRoleBtn" class="ghostButton" type="button">Switch to Merchant Mode</button>
         </div>
       </section>
-
-      <nav class="tabNav" aria-label="Workspace sections">
-        <button class="tabButton tabActive" data-tab="overview" type="button">
-          <span>Terminal</span>
-        </button>
-        <button class="tabButton" data-tab="merchant" type="button">
-          <span>Merchant POS</span>
-          <span id="merchantTabBadge" class="tabCount hidden">0</span>
-        </button>
-        <button class="tabButton" data-tab="security" type="button">
-          <span>Security &amp; Keys</span>
-        </button>
-        <button class="tabButton" data-tab="risk" type="button">
-          <span>Risk &amp; Audit</span>
-        </button>
-        <button class="tabButton" data-tab="settings" type="button">
-          <span>Policy &amp; Health</span>
-        </button>
-      </nav>
 
       <div id="toast" class="toast hidden"></div>
 
-      <!-- TAB 1: TERMINAL / OVERVIEW (Preserves original 3-Act workflow & ledgers) -->
+      <!-- ===============================================================
+           PAGE 1: OVERVIEW (FRONT LANDING PAGE + QUICK HUB + 3-ACT DEMO)
+           =============================================================== -->
       <section class="tabPage" data-tab-page="overview">
+        <section class="heroBand">
+          <div class="heroCopy">
+            <div class="brandRow">
+              <span class="heroModeTag" id="heroModeTag">Customer Banking Portal</span>
+            </div>
+            <h1>Signed offline payments with Razorpay preload and AI reconciliation.</h1>
+            <p>
+              Preload online, pay offline with cryptographic QR IOUs, verify on merchant device with zero internet,
+              then settle safely when back online.
+            </p>
+            <div class="heroActions">
+              <button class="heroCtaPrimary" data-goto-tab="pay" type="button">Pay Offline (Show QR)</button>
+              <button class="heroCtaSecondary" data-goto-tab="preload" type="button">Preload Wallet</button>
+            </div>
+          </div>
+          <div class="heroStats">
+            <div><span>Wallet</span><strong id="walletBalance">₹0</strong></div>
+            <div><span>Offline Limit</span><strong id="offlineLimit">₹500</strong></div>
+            <div><span>Pending Sync</span><strong id="pendingCount">0</strong></div>
+          </div>
+        </section>
+
+        <!-- BANKING SERVICE DIRECTORY (EACH SECTION OPENS ITS OWN PAGE) -->
+        <section class="directorySection">
+          <div class="directoryHeader">
+            <div>
+              <span class="stepLabel lightLabel">Payment &amp; Security Services</span>
+              <h2>Choose a Section</h2>
+            </div>
+            <span class="mutedCopy">Each service opens a dedicated workspace page.</span>
+          </div>
+
+          <div class="serviceHubGrid">
+            <button class="serviceCard" data-goto-tab="preload" type="button">
+              <div class="serviceTop">
+                <span class="serviceCode">01 · BANK</span>
+                <span class="serviceArrow">Open →</span>
+              </div>
+              <h3>Preload Wallet</h3>
+              <p>Fund your offline sub-wallet online using Razorpay Test Mode or simulated credit.</p>
+            </button>
+
+            <button class="serviceCard" data-goto-tab="pay" type="button">
+              <div class="serviceTop">
+                <span class="serviceCode">02 · QR PAY</span>
+                <span class="serviceArrow">Open →</span>
+              </div>
+              <h3>Pay Offline (QR)</h3>
+              <p>Sign an Ed25519 payment packet locally and display a scannable QR with zero network.</p>
+            </button>
+
+            <button class="serviceCard" id="hubMerchantCard" type="button">
+              <div class="serviceTop">
+                <span class="serviceCode">03 · SHOP POS</span>
+                <span class="serviceArrow">Switch →</span>
+              </div>
+              <h3>Merchant Mode (POS)</h3>
+              <p>Open the dedicated Shop Owner terminal to scan customer QRs and settle batches.</p>
+            </button>
+
+            <button class="serviceCard" data-goto-tab="security" type="button">
+              <div class="serviceTop">
+                <span class="serviceCode">04 · VAULT</span>
+                <span class="serviceArrow">Open →</span>
+              </div>
+              <h3>Security &amp; Keys</h3>
+              <p>Inspect non-extractable Ed25519 keys, server certificates, and test attack vectors.</p>
+            </button>
+
+            <button class="serviceCard" data-goto-tab="risk" type="button">
+              <div class="serviceTop">
+                <span class="serviceCode">05 · AUDIT</span>
+                <span class="serviceArrow">Open →</span>
+              </div>
+              <h3>AI Risk &amp; Audit</h3>
+              <p>View Gemini AI risk scores, central verified settlement ledger, and export logs.</p>
+            </button>
+
+            <button class="serviceCard" data-goto-tab="settings" type="button">
+              <div class="serviceTop">
+                <span class="serviceCode">06 · POLICY</span>
+                <span class="serviceArrow">Open →</span>
+              </div>
+              <h3>Policy &amp; Health</h3>
+              <p>Configure transaction ceilings, IOU expiry windows, auto-sync, and diagnostics.</p>
+            </button>
+          </div>
+        </section>
+
+        <!-- QUICK 3-ACT WORKBENCH (PRESERVED FOR FAST SINGLE-SCREEN DEMO) -->
+        <section class="directoryHeader" style="margin-top: 24px;">
+          <div>
+            <span class="stepLabel lightLabel">Quick Workbench</span>
+            <h2>3-Act Live Demo</h2>
+          </div>
+          <span class="mutedCopy">Run all three steps from one screen or open dedicated pages above.</span>
+        </section>
+
         <section class="workflowGrid">
           <article class="panel">
             <div class="panelHeader">
@@ -162,12 +286,12 @@
               </div>
             </div>
             <div class="tableScroll">
-            <table>
-              <thead>
-                <tr><th>Txn</th><th>Direction</th><th>Status</th><th>Amount</th></tr>
-              </thead>
-              <tbody id="customerLedger"></tbody>
-            </table>
+              <table>
+                <thead>
+                  <tr><th>Txn</th><th>Direction</th><th>Status</th><th>Amount</th></tr>
+                </thead>
+                <tbody id="customerLedger"></tbody>
+              </table>
             </div>
           </article>
 
@@ -179,19 +303,184 @@
               </div>
             </div>
             <div class="tableScroll">
-            <table>
-              <thead>
-                <tr><th>Txn</th><th>Merchant</th><th>Status</th><th>Amount</th><th>Time</th></tr>
-              </thead>
-              <tbody id="merchantLedger"></tbody>
-            </table>
+              <table>
+                <thead>
+                  <tr><th>Txn</th><th>Merchant</th><th>Status</th><th>Amount</th><th>Time</th></tr>
+                </thead>
+                <tbody id="merchantLedger"></tbody>
+              </table>
             </div>
           </article>
         </section>
       </section>
 
-      <!-- TAB 2: MERCHANT POS & RECEIPTS -->
+      <!-- ===============================================================
+           PAGE 2: DEDICATED PRELOAD WALLET PAGE
+           =============================================================== -->
+      <section class="tabPage hidden" data-tab-page="preload">
+        <div class="pageBanner">
+          <div>
+            <span class="stepLabel lightLabel">Customer Mode · Step 1</span>
+            <h2>Preload Offline Sub-Wallet</h2>
+            <p class="mutedCopy">Add funds while online via Razorpay Test Mode or simulated bank top-up. Funds are capped for safe offline spending.</p>
+          </div>
+          <button class="ghostButton" data-goto-tab="pay" type="button">Next: Pay Offline (QR) →</button>
+        </div>
+
+        <section class="posGrid">
+          <article class="panel">
+            <div class="panelHeader">
+              <div>
+                <span class="stepLabel">Online Funding</span>
+                <h2>Add Money to Sub-Wallet</h2>
+              </div>
+              <span class="panelIcon">BANK</span>
+            </div>
+            <div class="kvList" style="margin-bottom: 14px;">
+              <div><span>Current Wallet Balance</span><strong id="pagePreloadBalance">₹0</strong></div>
+              <div><span>Offline Wallet Cap</span><strong id="pagePreloadCap">₹2,000</strong></div>
+              <div><span>Remaining Capacity</span><strong id="pagePreloadRemaining">₹2,000</strong></div>
+            </div>
+            <div class="riskMeterTrack" style="margin-bottom: 16px;">
+              <div id="pageCapMeterFill" class="riskMeterFill" style="width: 0%;"></div>
+            </div>
+
+            <label for="pagePreloadAmount">Preload Amount (₹)</label>
+            <div class="inputWrap">
+              <span>₹</span>
+              <input id="pagePreloadAmount" type="number" min="1" max="2000" value="1000" />
+            </div>
+            <div class="chipRow">
+              <button class="chipButton" data-page-preload="200" type="button">₹200</button>
+              <button class="chipButton" data-page-preload="500" type="button">₹500</button>
+              <button class="chipButton" data-page-preload="1000" type="button">₹1,000</button>
+              <button class="chipButton" data-page-preload="2000" type="button">₹2,000</button>
+            </div>
+            <button id="pagePreloadBtn" class="primaryButton" type="button">Simulate Test Preload</button>
+          </article>
+
+          <article class="panel">
+            <div class="panelHeader">
+              <div>
+                <span class="stepLabel">Server Orders</span>
+                <h2>Preload Order History</h2>
+              </div>
+              <span class="panelIcon">LOG</span>
+            </div>
+            <div class="tableScroll">
+              <table>
+                <thead>
+                  <tr><th>Order ID</th><th>Source</th><th>Status</th><th>Amount</th><th>Time</th></tr>
+                </thead>
+                <tbody id="preloadHistoryBody"></tbody>
+              </table>
+            </div>
+          </article>
+        </section>
+      </section>
+
+      <!-- ===============================================================
+           PAGE 3: DEDICATED CUSTOMER PAY OFFLINE (QR) PAGE
+           =============================================================== -->
+      <section class="tabPage hidden" data-tab-page="pay">
+        <div class="pageBanner">
+          <div>
+            <span class="stepLabel lightLabel">Customer Mode · Step 2</span>
+            <h2>Pay Offline via Signed QR</h2>
+            <p class="mutedCopy">Works with zero internet. Generate a cryptographically signed Ed25519 QR code and show it to the shop owner's scanner.</p>
+          </div>
+          <button class="ghostButton" data-goto-tab="overview" type="button">Back to Overview</button>
+        </div>
+
+        <section class="posGrid">
+          <article class="panel">
+            <div class="panelHeader">
+              <div>
+                <span class="stepLabel">Customer Payment</span>
+                <h2>Create Offline Payment</h2>
+              </div>
+              <span class="panelIcon">SIGN</span>
+            </div>
+            <div class="kvList" style="margin-bottom: 14px;">
+              <div><span>Spendable Balance</span><strong id="pagePayBalance">₹0</strong></div>
+              <div><span>Per-Txn Limit</span><strong id="pagePayLimit">₹500</strong></div>
+            </div>
+
+            <label for="pageMerchantId">Paying Shop / Merchant</label>
+            <div class="inputWrap">
+              <select id="pageMerchantId">
+                <option value="MCH1">MCH1 — Campus Canteen</option>
+                <option value="MCH2">MCH2 — Metro Kiosk</option>
+                <option value="MCH3">MCH3 — Patel Kirana Store</option>
+              </select>
+            </div>
+
+            <label for="pagePayAmount">Amount to Pay (₹)</label>
+            <div class="inputWrap">
+              <span>₹</span>
+              <input id="pagePayAmount" type="number" min="1" max="500" value="200" />
+            </div>
+            <div class="chipRow">
+              <button class="chipButton" data-page-pay="50" type="button">₹50</button>
+              <button class="chipButton" data-page-pay="100" type="button">₹100</button>
+              <button class="chipButton" data-page-pay="200" type="button">₹200</button>
+              <button class="chipButton" data-page-pay="450" type="button">₹450</button>
+            </div>
+
+            <button id="pageGenerateBtn" class="primaryButton" type="button">Generate Payment QR</button>
+          </article>
+
+          <article class="panel">
+            <div class="panelHeader">
+              <div>
+                <span class="stepLabel">Show to Shop Owner</span>
+                <h2>Customer QR Voucher</h2>
+              </div>
+              <span class="panelIcon">QR</span>
+            </div>
+            <div class="packetVisual" id="pagePayQrStage">
+              <div id="pageQrBox" class="terminalQrBox hidden"></div>
+              <div id="pageQrMeta" class="mutedCopy">Generate a payment on the left to display a crisp QR code for Merchant Mode.</div>
+              <div class="packetActions" style="margin-top: 6px;">
+                <button id="pageFullscreenQrBtn" class="ghostButton hidden" type="button">Fullscreen QR</button>
+                <button id="pageCopyPacketBtn" class="ghostButton hidden" type="button">Copy Packet</button>
+                <button id="pageDownloadOpgBtn" class="ghostButton hidden" type="button">Download .opg</button>
+              </div>
+            </div>
+          </article>
+        </section>
+
+        <article class="widePanel" style="margin-top: 18px;">
+          <div class="panelHeader">
+            <div>
+              <span class="stepLabel">Customer Device</span>
+              <h2>Your Offline &amp; Preload Ledger</h2>
+            </div>
+          </div>
+          <div class="tableScroll">
+            <table>
+              <thead>
+                <tr><th>Txn</th><th>Direction</th><th>Status</th><th>Amount</th></tr>
+              </thead>
+              <tbody id="pageCustomerLedger"></tbody>
+            </table>
+          </div>
+        </article>
+      </section>
+
+      <!-- ===============================================================
+           PAGE 4: MERCHANT POS (SHOP OWNER SCAN & SETTLE)
+           =============================================================== -->
       <section class="tabPage hidden" data-tab-page="merchant">
+        <div class="pageBanner">
+          <div>
+            <span class="stepLabel lightLabel">Merchant Mode · Shop Counter</span>
+            <h2>Merchant Point-of-Sale</h2>
+            <p class="mutedCopy">Scan customer QRs completely offline, then settle accepted receipts and run AI risk review when back online.</p>
+          </div>
+          <button class="ghostButton" data-goto-tab="receipts" type="button">View All Receipts →</button>
+        </div>
+
         <section class="posStatsGrid">
           <article class="statCard">
             <span class="stepLabel">Active Terminal</span>
@@ -283,7 +572,7 @@
               <div class="manualBody">
                 <div id="posTokenPreview" class="tokenPreview">
                   <div class="tokenPlaceholder">
-                    Generate a payment on the Terminal tab to view its QR token here.
+                    Generate a payment in Customer Mode to view its QR token here.
                   </div>
                 </div>
                 <div class="packetActions" style="margin-top: 10px;">
@@ -295,12 +584,26 @@
             </details>
           </article>
         </section>
+      </section>
 
-        <article class="widePanel" style="margin-top: 18px;">
+      <!-- ===============================================================
+           PAGE 5: DEDICATED RECEIPTS & MERCHANT LEDGER PAGE
+           =============================================================== -->
+      <section class="tabPage hidden" data-tab-page="receipts">
+        <div class="pageBanner">
+          <div>
+            <span class="stepLabel lightLabel">Merchant Mode · Accounting</span>
+            <h2>Settlement &amp; Receipt Queue</h2>
+            <p class="mutedCopy">Filter offline receipts by sync status, inspect individual cryptographic receipts, or export settlement CSVs.</p>
+          </div>
+          <button class="ghostButton" data-goto-tab="merchant" type="button">Back to Scanner →</button>
+        </div>
+
+        <article class="widePanel">
           <div class="panelHeader">
             <div>
               <span class="stepLabel">Merchant Accounting</span>
-              <h2>Settlement &amp; Receipt Queue</h2>
+              <h2>All Accepted &amp; Settled Receipts</h2>
             </div>
             <div class="filterBar">
               <select id="posStatusFilter" class="compactSelect" aria-label="Filter transactions">
@@ -313,24 +616,26 @@
             </div>
           </div>
           <div class="tableScroll">
-          <table>
-            <thead>
-              <tr>
-                <th>Txn ID</th>
-                <th>Merchant</th>
-                <th>Status</th>
-                <th>Amount</th>
-                <th>Created</th>
-                <th>Receipt</th>
-              </tr>
-            </thead>
-            <tbody id="posLedgerBody"></tbody>
-          </table>
+            <table>
+              <thead>
+                <tr>
+                  <th>Txn ID</th>
+                  <th>Merchant</th>
+                  <th>Status</th>
+                  <th>Amount</th>
+                  <th>Created</th>
+                  <th>Receipt</th>
+                </tr>
+              </thead>
+              <tbody id="posLedgerBody"></tbody>
+            </table>
           </div>
         </article>
       </section>
 
-      <!-- TAB 3: SECURITY & KEY VAULT -->
+      <!-- ===============================================================
+           PAGE 6: SECURITY & KEY VAULT
+           =============================================================== -->
       <section class="tabPage hidden" data-tab-page="security">
         <section class="posGrid">
           <article class="panel">
@@ -388,11 +693,11 @@
             </div>
             <button id="inspectCurrentBtn" class="ghostButton" type="button">Inspect Current Packet</button>
           </div>
-          <label for="inspectorInput">Armored Packet (OPG1...)</label>
+          <label for="inspectorInput">Armored Packet (OPG1 / OPG2)</label>
           <textarea
             id="inspectorInput"
             class="packetBox"
-            placeholder="Paste any OPG1... packet to decode canonical JSON and verify Ed25519 signature"
+            placeholder="Paste any OPG1... or OPG2:... packet to decode canonical JSON and verify Ed25519 signature"
           ></textarea>
           <div class="packetActions">
             <button id="runInspectBtn" class="ghostButton" type="button">Verify &amp; Decode</button>
@@ -410,7 +715,9 @@
         </article>
       </section>
 
-      <!-- TAB 4: RISK & AUDIT LOG -->
+      <!-- ===============================================================
+           PAGE 7: RISK & AUDIT LOG
+           =============================================================== -->
       <section class="tabPage hidden" data-tab-page="risk">
         <section class="posGrid">
           <article class="panel">
@@ -456,12 +763,12 @@
               </div>
             </div>
             <div class="tableScroll">
-            <table>
-              <thead>
-                <tr><th>Txn</th><th>Merchant</th><th>Amount</th><th>Packet Hash</th><th>Verified</th></tr>
-              </thead>
-              <tbody id="centralLedgerBody"></tbody>
-            </table>
+              <table>
+                <thead>
+                  <tr><th>Txn</th><th>Merchant</th><th>Amount</th><th>Packet Hash</th><th>Verified</th></tr>
+                </thead>
+                <tbody id="centralLedgerBody"></tbody>
+              </table>
             </div>
           </article>
 
@@ -473,12 +780,12 @@
               </div>
             </div>
             <div class="tableScroll">
-            <table>
-              <thead>
-                <tr><th>Batch</th><th>Score</th><th>Summary</th><th>Time</th></tr>
-              </thead>
-              <tbody id="riskHistoryBody"></tbody>
-            </table>
+              <table>
+                <thead>
+                  <tr><th>Batch</th><th>Score</th><th>Summary</th><th>Time</th></tr>
+                </thead>
+                <tbody id="riskHistoryBody"></tbody>
+              </table>
             </div>
           </article>
         </section>
@@ -491,17 +798,19 @@
             </div>
           </div>
           <div class="tableScroll">
-          <table>
-            <thead>
-              <tr><th>Event</th><th>Actor</th><th>Summary</th><th>Time</th></tr>
-            </thead>
-            <tbody id="auditEventsBody"></tbody>
-          </table>
+            <table>
+              <thead>
+                <tr><th>Event</th><th>Actor</th><th>Summary</th><th>Time</th></tr>
+              </thead>
+              <tbody id="auditEventsBody"></tbody>
+            </table>
           </div>
         </article>
       </section>
 
-      <!-- TAB 5: POLICY & HEALTH -->
+      <!-- ===============================================================
+           PAGE 8: POLICY & HEALTH
+           =============================================================== -->
       <section class="tabPage hidden" data-tab-page="settings">
         <section class="posGrid">
           <article class="panel">

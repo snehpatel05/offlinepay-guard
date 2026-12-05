@@ -11,8 +11,9 @@ const KEY_DB_NAME = "opg_keystore_v1";
 const KEY_STORE_NAME = "keys";
 const KEY_RECORD_ID = "device_ed25519";
 
-const isMerchantMode = () =>
-  new URLSearchParams(window.location.search).get("mode") === "merchant";
+let activeRole =
+  new URLSearchParams(window.location.search).get("mode") === "merchant" ? "merchant" : "customer";
+const isMerchantMode = () => activeRole === "merchant";
 
 /* ---------------------------------------------------------------
    SECTION 1: Non-Extractable Ed25519 Crypto (Web Crypto + IndexedDB)
@@ -722,7 +723,34 @@ const elements = {
   aiPill: document.querySelector("#aiPill"),
   networkPill: document.querySelector("#networkPill"),
   rolePill: document.querySelector("#rolePill"),
+  customerModeBtn: document.querySelector("#customerModeBtn"),
+  merchantModeBtn: document.querySelector("#merchantModeBtn"),
+  brandHomeLink: document.querySelector("#brandHomeLink"),
+  heroModeTag: document.querySelector("#heroModeTag"),
+  hubMerchantCard: document.querySelector("#hubMerchantCard"),
   switchRoleBtn: document.querySelector("#switchRoleBtn"),
+
+  // Dedicated Preload Wallet page
+  pagePreloadBalance: document.querySelector("#pagePreloadBalance"),
+  pagePreloadCap: document.querySelector("#pagePreloadCap"),
+  pagePreloadRemaining: document.querySelector("#pagePreloadRemaining"),
+  pageCapMeterFill: document.querySelector("#pageCapMeterFill"),
+  pagePreloadAmount: document.querySelector("#pagePreloadAmount"),
+  pagePreloadBtn: document.querySelector("#pagePreloadBtn"),
+  preloadHistoryBody: document.querySelector("#preloadHistoryBody"),
+
+  // Dedicated Pay Offline (QR) page
+  pagePayBalance: document.querySelector("#pagePayBalance"),
+  pagePayLimit: document.querySelector("#pagePayLimit"),
+  pageMerchantId: document.querySelector("#pageMerchantId"),
+  pagePayAmount: document.querySelector("#pagePayAmount"),
+  pageGenerateBtn: document.querySelector("#pageGenerateBtn"),
+  pageQrBox: document.querySelector("#pageQrBox"),
+  pageQrMeta: document.querySelector("#pageQrMeta"),
+  pageFullscreenQrBtn: document.querySelector("#pageFullscreenQrBtn"),
+  pageCopyPacketBtn: document.querySelector("#pageCopyPacketBtn"),
+  pageDownloadOpgBtn: document.querySelector("#pageDownloadOpgBtn"),
+  pageCustomerLedger: document.querySelector("#pageCustomerLedger"),
   networkBtn: document.querySelector("#networkBtn"),
   refreshBtn: document.querySelector("#refreshBtn"),
   resetBtn: document.querySelector("#resetBtn"),
@@ -1056,6 +1084,16 @@ const clearActivePacketUi = (statusMessage = "Packet hash appears after generati
   renderTerminalQr("");
   renderPosQrCard("");
   elements.qrModal.classList.add("hidden");
+  if (elements.pageQrBox) {
+    elements.pageQrBox.innerHTML = "";
+    elements.pageQrBox.classList.add("hidden");
+  }
+  if (elements.pageQrMeta) {
+    elements.pageQrMeta.textContent = statusMessage;
+  }
+  [elements.pageFullscreenQrBtn, elements.pageCopyPacketBtn, elements.pageDownloadOpgBtn].forEach((btn) => {
+    if (btn) btn.classList.add("hidden");
+  });
 };
 
 const handleDecodedQrText = async (rawText) => {
@@ -1206,26 +1244,46 @@ const scanQrImageFile = async (file) => {
    SECTION 5: Multi-tab routing & Role Mode
    --------------------------------------------------------------- */
 
-const VALID_TABS = ["overview", "merchant", "security", "risk", "settings"];
+const VALID_TABS = ["overview", "preload", "pay", "merchant", "receipts", "security", "risk", "settings"];
 
 const applyRoleChrome = () => {
   const merchantOnly = isMerchantMode();
   document.body.classList.toggle("merchantMode", merchantOnly);
-  const overviewTabBtn = document.querySelector('.tabButton[data-tab="overview"]');
-  if (overviewTabBtn) overviewTabBtn.classList.toggle("hidden", merchantOnly);
+
+  if (elements.customerModeBtn) {
+    elements.customerModeBtn.classList.toggle("roleSegmentActive", !merchantOnly);
+  }
+  if (elements.merchantModeBtn) {
+    elements.merchantModeBtn.classList.toggle("roleSegmentActive", merchantOnly);
+  }
+
+  document.querySelectorAll(".tabButton").forEach((btn) => {
+    const role = btn.dataset.role || "both";
+    const visible = role === "both" || (merchantOnly ? role === "merchant" : role === "customer");
+    btn.classList.toggle("hidden", !visible);
+  });
+
   if (elements.rolePill) {
-    elements.rolePill.textContent = merchantOnly ? "Merchant Terminal" : "Dual Demo";
-    elements.rolePill.classList.toggle("pillActive", merchantOnly);
+    elements.rolePill.textContent = merchantOnly
+      ? "Merchant Mode · Scan & Settle"
+      : "Customer Mode · Pay & Preload";
+    elements.rolePill.classList.add("pillActive");
+  }
+  if (elements.heroModeTag) {
+    elements.heroModeTag.textContent = merchantOnly ? "Merchant Terminal" : "Customer Banking Portal";
   }
   if (elements.switchRoleBtn) {
-    elements.switchRoleBtn.textContent = merchantOnly ? "Full Demo Mode" : "Merchant Mode";
+    elements.switchRoleBtn.textContent = merchantOnly ? "Switch to Customer Mode" : "Switch to Merchant Mode";
   }
 };
 
 const switchTab = (tabName, updateHash = true) => {
   const merchantOnly = isMerchantMode();
+  const allowedCustomer = ["overview", "preload", "pay", "security", "risk", "settings"];
+  const allowedMerchant = ["merchant", "receipts", "security", "risk", "settings"];
   const fallback = merchantOnly ? "merchant" : "overview";
-  const target = VALID_TABS.includes(tabName) && !(merchantOnly && tabName === "overview") ? tabName : fallback;
+  const allowed = merchantOnly ? allowedMerchant : allowedCustomer;
+  const target = VALID_TABS.includes(tabName) && allowed.includes(tabName) ? tabName : fallback;
 
   if (target !== "merchant" && qrScannerInstance) stopQrScanner();
 
@@ -1235,13 +1293,33 @@ const switchTab = (tabName, updateHash = true) => {
   document.querySelectorAll(".tabPage").forEach((page) => {
     page.classList.toggle("hidden", page.dataset.tabPage !== target);
   });
-  if (updateHash && window.location.hash !== `#${target}`) {
-    history.replaceState(null, "", `${window.location.search}#${target}`);
+  const desiredSearch = merchantOnly ? "?mode=merchant" : "";
+  if (updateHash) {
+    history.replaceState(null, "", `${window.location.pathname}${desiredSearch}#${target}`);
   }
-  if (target === "merchant") renderMerchantPos();
+  if (target === "merchant" || target === "receipts") renderMerchantPos();
+  if (target === "preload" || target === "pay") renderDedicatedCustomerPages();
   if (target === "security") renderSecurityVault();
   if (target === "risk") renderRiskAndAudit();
   if (target === "settings") renderPolicyAndHealth();
+};
+
+const setActiveRole = async (nextRole, preferredTab = null) => {
+  activeRole = nextRole === "merchant" ? "merchant" : "customer";
+  applyRoleChrome();
+  const targetTab = preferredTab || (activeRole === "merchant" ? "merchant" : "overview");
+  switchTab(targetTab, true);
+
+  if (activeRole === "customer" && !deviceKeyPair) {
+    try {
+      deviceKeyPair = await loadDeviceKeyPair();
+      if (isOnline) await refresh();
+    } catch {
+      // Handled gracefully
+    }
+  } else {
+    renderAllViews();
+  }
 };
 
 document.querySelectorAll(".tabButton").forEach((btn) => {
@@ -1257,19 +1335,41 @@ window.addEventListener("hashchange", () => {
    SECTION 6: Act 1, Act 2, Act 3 & Ledgers
    --------------------------------------------------------------- */
 
-const renderTerminalQr = (armored) => {
+const renderTerminalQr = (armored, metaText = "") => {
   if (!isPacketString(armored)) {
     elements.terminalQrBox.classList.add("hidden");
     elements.terminalQrBox.innerHTML = "";
     elements.showFullscreenQrBtn.classList.add("hidden");
+    if (elements.pageQrBox) {
+      elements.pageQrBox.classList.add("hidden");
+      elements.pageQrBox.innerHTML = "";
+    }
+    [elements.pageFullscreenQrBtn, elements.pageCopyPacketBtn, elements.pageDownloadOpgBtn].forEach((b) => {
+      if (b) b.classList.add("hidden");
+    });
     return;
   }
-  const svg = buildQrSvgElement(armored);
-  if (!svg) return;
-  elements.terminalQrBox.innerHTML = "";
-  elements.terminalQrBox.appendChild(svg);
-  elements.terminalQrBox.classList.remove("hidden");
-  elements.showFullscreenQrBtn.classList.remove("hidden");
+  const img1 = buildQrSvgElement(armored);
+  if (img1) {
+    elements.terminalQrBox.innerHTML = "";
+    elements.terminalQrBox.appendChild(img1);
+    elements.terminalQrBox.classList.remove("hidden");
+    elements.showFullscreenQrBtn.classList.remove("hidden");
+  }
+  if (elements.pageQrBox) {
+    const img2 = buildQrSvgElement(armored);
+    if (img2) {
+      elements.pageQrBox.innerHTML = "";
+      elements.pageQrBox.appendChild(img2);
+      elements.pageQrBox.classList.remove("hidden");
+    }
+  }
+  if (elements.pageQrMeta && metaText) {
+    elements.pageQrMeta.textContent = metaText;
+  }
+  [elements.pageFullscreenQrBtn, elements.pageCopyPacketBtn, elements.pageDownloadOpgBtn].forEach((b) => {
+    if (b) b.classList.remove("hidden");
+  });
 };
 
 const renderLedgers = () => {
@@ -1322,8 +1422,69 @@ const renderLedgers = () => {
   elements.merchantTabBadge.classList.toggle("hidden", totalPending === 0);
 };
 
+const renderDedicatedCustomerPages = () => {
+  const customer = loadCustomerState();
+  const capPaise = appConfig ? appConfig.offlineWalletCapPaise : 200000;
+  const serverBal = (appState && appState.wallet && appState.wallet.balancePaise) || 0;
+  const remaining = Math.max(0, capPaise - serverBal);
+  const pct = Math.min(100, Math.round((serverBal / Math.max(1, capPaise)) * 100));
+
+  if (elements.pagePreloadBalance) elements.pagePreloadBalance.textContent = money(serverBal);
+  if (elements.pagePreloadCap) elements.pagePreloadCap.textContent = money(capPaise);
+  if (elements.pagePreloadRemaining) elements.pagePreloadRemaining.textContent = money(remaining);
+  if (elements.pageCapMeterFill) elements.pageCapMeterFill.style.width = `${pct}%`;
+  if (elements.pagePreloadBtn) {
+    elements.pagePreloadBtn.textContent =
+      appConfig && appConfig.hasRazorpayKeys ? "Open Razorpay Checkout" : "Simulate Test Preload";
+  }
+
+  if (elements.preloadHistoryBody) {
+    elements.preloadHistoryBody.innerHTML = "";
+    const preloads = (appState && appState.preloads) || [];
+    if (!preloads.length) {
+      elements.preloadHistoryBody.appendChild(row(["No preload orders yet."], 5));
+    } else {
+      preloads.forEach((p) => {
+        elements.preloadHistoryBody.appendChild(
+          row([
+            String(p.order_id).slice(0, 18),
+            p.source,
+            badge(p.status),
+            money(Number(p.amount_paise)),
+            formatTime(p.paid_at || p.created_at)
+          ])
+        );
+      });
+    }
+  }
+
+  if (elements.pagePayBalance) elements.pagePayBalance.textContent = money(customer.balancePaise);
+  if (elements.pagePayLimit) elements.pagePayLimit.textContent = money(getEffectiveTxnLimitPaise());
+
+  if (elements.pageCustomerLedger) {
+    elements.pageCustomerLedger.innerHTML = "";
+    const serverCustomer = (appState && appState.customerLedger) || [];
+    const customerRows = [...customer.pendingCustomerDebits, ...serverCustomer];
+    if (!customerRows.length) {
+      elements.pageCustomerLedger.appendChild(row(["No local wallet entries yet."], 4));
+    } else {
+      customerRows.forEach((entry) => {
+        elements.pageCustomerLedger.appendChild(
+          row([
+            String(entry.txn_id).slice(0, 18),
+            entry.direction,
+            badge(entry.status),
+            money(Number(entry.amount_paise))
+          ])
+        );
+      });
+    }
+  }
+};
+
 const renderAllViews = () => {
   renderLedgers();
+  renderDedicatedCustomerPages();
   renderMerchantPos();
   renderSecurityVault();
   renderRiskAndAudit();
@@ -1409,9 +1570,10 @@ const refresh = async () => {
 
 const applyNetworkUi = async (online) => {
   isOnline = Boolean(online);
-  elements.networkPill.textContent = isOnline ? "Online mode" : "Offline mode";
+  elements.networkPill.textContent = isOnline ? "Online" : "Offline";
   elements.networkBtn.textContent = isOnline ? "Go Offline" : "Go Online";
-  elements.networkPill.classList.toggle("pillActive", isOnline);
+  elements.networkPill.classList.toggle("hdrPillOnline", isOnline);
+  elements.networkPill.classList.toggle("hdrPillOffline", !isOnline);
 
   if (isOnline && loadPolicy().autoSyncOnReconnect) {
     const merchant = loadMerchantState();
@@ -1428,11 +1590,13 @@ const setNetwork = () => applyNetworkUi(!isOnline);
 window.addEventListener("online", () => applyNetworkUi(true));
 window.addEventListener("offline", () => applyNetworkUi(false));
 
-const handlePreload = async () => {
+const executePreload = async (amountValue, triggerBtn) => {
   if (!requireOnline("Wallet preload")) return;
-  setBusy(elements.preloadBtn, true, "");
+  const restoreLabel =
+    appConfig && appConfig.hasRazorpayKeys ? "Open Razorpay Checkout" : "Simulate Test Preload";
+  setBusy(triggerBtn, true, "");
   try {
-    const amountRupees = Number(elements.preloadAmount.value);
+    const amountRupees = Number(amountValue);
     const amountPaise = Math.round(amountRupees * 100);
     const serverBalance = appState && appState.wallet ? appState.wallet.balancePaise : 0;
     const capPaise = appConfig ? appConfig.offlineWalletCapPaise : 200000;
@@ -1473,21 +1637,19 @@ const handlePreload = async () => {
   } catch (error) {
     toast(error.message, "error");
   } finally {
-    setBusy(
-      elements.preloadBtn,
-      false,
-      appConfig && appConfig.hasRazorpayKeys ? "Open Razorpay Checkout" : "Simulate Test Preload"
-    );
+    setBusy(triggerBtn, false, restoreLabel);
   }
 };
 
-const handleGenerate = async () => {
-  setBusy(elements.generateBtn, true, "");
+const handlePreload = () => executePreload(elements.preloadAmount.value, elements.preloadBtn);
+
+const executeGenerate = async (amountValue, merchantValue, triggerBtn, idleLabel) => {
+  setBusy(triggerBtn, true, "");
   try {
     if (!deviceKeyPair) throw new Error("Device key not ready yet, try again in a moment.");
 
-    const amountPaise = Math.round(Number(elements.payAmount.value) * 100);
-    const merchantId = elements.merchantId.value.trim().toUpperCase() || "MCH1";
+    const amountPaise = Math.round(Number(amountValue) * 100);
+    const merchantId = String(merchantValue || "MCH1").trim().toUpperCase() || "MCH1";
     const customer = loadCustomerState();
     const effectiveLimit = getEffectiveTxnLimitPaise();
 
@@ -1499,7 +1661,6 @@ const handleGenerate = async () => {
       throw new Error("Insufficient offline sub-wallet balance.");
     }
 
-    // Ensure our compact server-signed cert matches our active public key
     const myPubB64u = bytesToBase64Url(deviceKeyPair.publicKeyRaw);
     let trusted = loadTrustedCerts();
     if (!trusted || !trusted.compactCert || trusted.compactCert.payload.p !== myPubB64u) {
@@ -1564,18 +1725,22 @@ const handleGenerate = async () => {
     });
     saveCustomerState(customer);
 
+    const summaryText = `Seq #${nextSeq} · ${money(amountPaise)} → ${merchantId} · Expires ${formatTime(expiresAt)} · Hash ${packetHash.slice(0, 14)}...`;
     elements.packetBox.value = armored;
-    elements.packetHash.textContent = `Seq #${nextSeq} · ${money(amountPaise)} → ${merchantId} · Expires ${formatTime(expiresAt)} · Hash ${packetHash.slice(0, 14)}...`;
+    elements.packetHash.textContent = summaryText;
     elements.walletBalance.textContent = money(customer.balancePaise);
-    renderTerminalQr(armored);
+    renderTerminalQr(armored, summaryText);
     toast("Offline signed payment packet & QR generated — no network used.", "success");
     renderAllViews();
   } catch (error) {
     toast(error.message, "error");
   } finally {
-    setBusy(elements.generateBtn, false, "Generate Signed Packet");
+    setBusy(triggerBtn, false, idleLabel);
   }
 };
+
+const handleGenerate = () =>
+  executeGenerate(elements.payAmount.value, elements.merchantId.value, elements.generateBtn, "Generate Signed Packet");
 
 const verifyAndAcceptPacket = async (armoredRaw, merchantIdRaw) => {
   const armored = armoredRaw.trim();
@@ -2179,12 +2344,48 @@ const runHealthCheck = async (showToast = false) => {
    --------------------------------------------------------------- */
 
 elements.networkBtn.addEventListener("click", setNetwork);
+elements.customerModeBtn.addEventListener("click", () => setActiveRole("customer", "overview"));
+elements.merchantModeBtn.addEventListener("click", () => setActiveRole("merchant", "merchant"));
+elements.brandHomeLink.addEventListener("click", (e) => {
+  e.preventDefault();
+  switchTab(isMerchantMode() ? "merchant" : "overview");
+});
+elements.hubMerchantCard.addEventListener("click", () => setActiveRole("merchant", "merchant"));
 elements.switchRoleBtn.addEventListener("click", () => {
-  if (isMerchantMode()) {
-    window.location.href = "/#overview";
-  } else {
-    window.location.href = "/?mode=merchant#merchant";
-  }
+  setActiveRole(isMerchantMode() ? "customer" : "merchant");
+});
+
+document.querySelectorAll("[data-goto-tab]").forEach((btn) => {
+  btn.addEventListener("click", () => switchTab(btn.dataset.gotoTab));
+});
+document.querySelectorAll("[data-page-preload]").forEach((btn) => {
+  btn.addEventListener("click", () => {
+    elements.pagePreloadAmount.value = btn.dataset.pagePreload;
+  });
+});
+document.querySelectorAll("[data-page-pay]").forEach((btn) => {
+  btn.addEventListener("click", () => {
+    elements.pagePayAmount.value = btn.dataset.pagePay;
+  });
+});
+
+elements.pagePreloadBtn.addEventListener("click", () =>
+  executePreload(elements.pagePreloadAmount.value, elements.pagePreloadBtn)
+);
+elements.pageGenerateBtn.addEventListener("click", () =>
+  executeGenerate(elements.pagePayAmount.value, elements.pageMerchantId.value, elements.pageGenerateBtn, "Generate Payment QR")
+);
+elements.pageFullscreenQrBtn.addEventListener("click", () => openFullscreenQr(elements.packetBox.value.trim()));
+elements.pageCopyPacketBtn.addEventListener("click", async () => {
+  const val = elements.packetBox.value.trim();
+  if (!val) return toast("No packet to copy.", "info");
+  await navigator.clipboard.writeText(val);
+  toast("Signed packet copied to clipboard.", "info");
+});
+elements.pageDownloadOpgBtn.addEventListener("click", () => {
+  const val = elements.packetBox.value.trim();
+  if (!val) return toast("Generate a packet first.", "info");
+  downloadFile(`offlinepay-${Date.now()}.opg`, val, "text/plain");
 });
 elements.refreshBtn.addEventListener("click", () => {
   if (!requireOnline("Refresh")) return;
@@ -2397,6 +2598,10 @@ elements.qrModal.addEventListener("click", (e) => {
 
 (async () => {
   applyRoleChrome();
+  elements.networkPill.textContent = isOnline ? "Online" : "Offline";
+  elements.networkBtn.textContent = isOnline ? "Go Offline" : "Go Online";
+  elements.networkPill.classList.toggle("hdrPillOnline", isOnline);
+  elements.networkPill.classList.toggle("hdrPillOffline", !isOnline);
   const initialTab = window.location.hash.replace("#", "");
   switchTab(initialTab || (isMerchantMode() ? "merchant" : "overview"), false);
 

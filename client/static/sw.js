@@ -1,5 +1,5 @@
 /* OfflinePay Guard — Service Worker for offline app shell resilience */
-const CACHE_NAME = "opg-shell-v8";
+const CACHE_NAME = "opg-shell-v9";
 const SHELL_ASSETS = [
   "/",
   "/index.html",

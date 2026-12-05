@@ -32,7 +32,7 @@ button:disabled {
 .appShell {
   width: min(1180px, calc(100vw - 32px));
   margin: 0 auto;
-  padding: 28px 0 48px;
+  padding: 16px 0 48px;
 }
 
 .heroBand {
@@ -1226,4 +1226,397 @@ body.merchantMode .brandRow {
 .manualBody .packetBox {
   margin-top: 2px;
   height: 84px;
+}
+
+
+/* ---------------------------------------------------------------
+   Two-Tier Banking Navigation Header & Section Directory
+   --------------------------------------------------------------- */
+
+.bankHeader {
+  position: sticky;
+  top: 0;
+  z-index: 15;
+  box-shadow: 0 4px 18px rgba(23, 32, 29, 0.08);
+}
+
+.bankTopBar {
+  background: #135649;
+  color: white;
+  padding: 10px 16px;
+}
+
+.bankTopInner,
+.bankMenuInner {
+  width: min(1180px, 100%);
+  margin: 0 auto;
+}
+
+.bankTopInner {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 14px;
+  flex-wrap: wrap;
+}
+
+.bankBrand {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  color: white;
+  text-decoration: none;
+}
+
+.bankBrand strong {
+  display: block;
+  font-size: 1rem;
+  line-height: 1.15;
+}
+
+.bankBrand span {
+  display: block;
+  font-size: 0.72rem;
+  color: rgba(255, 255, 255, 0.78);
+}
+
+.roleSwitcherWrap {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 4px 6px 4px 12px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.14);
+  border: 1px solid rgba(255, 255, 255, 0.22);
+}
+
+.roleLabel {
+  font-size: 0.76rem;
+  font-weight: 700;
+  color: rgba(255, 255, 255, 0.86);
+  white-space: nowrap;
+}
+
+.roleSegmented {
+  display: inline-flex;
+  gap: 4px;
+}
+
+.roleSegmentBtn {
+  min-height: 30px;
+  padding: 0 12px;
+  border: 0;
+  border-radius: 999px;
+  background: transparent;
+  color: rgba(255, 255, 255, 0.9);
+  font-size: 0.8rem;
+  font-weight: 800;
+  white-space: nowrap;
+  transition: background-color 0.15s ease, color 0.15s ease;
+}
+
+.roleSegmentBtn:hover {
+  background: rgba(255, 255, 255, 0.14);
+}
+
+.roleSegmentBtn.roleSegmentActive {
+  background: #ffffff;
+  color: #135649;
+}
+
+.bankHeaderControls {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.hdrPill {
+  display: inline-flex;
+  align-items: center;
+  min-height: 30px;
+  padding: 0 10px;
+  border-radius: 999px;
+  font-size: 0.76rem;
+  font-weight: 800;
+  background: rgba(255, 255, 255, 0.16);
+  color: white;
+}
+
+.hdrPill.hdrPillOnline {
+  background: #dff4ed;
+  color: #0e5f50;
+}
+
+.hdrPill.hdrPillOffline {
+  background: #fbeae7;
+  color: #b94232;
+}
+
+.hdrBtn {
+  min-height: 32px;
+  padding: 0 11px;
+  border-radius: 6px;
+  border: 1px solid rgba(255, 255, 255, 0.28);
+  background: rgba(255, 255, 255, 0.1);
+  color: white;
+  font-size: 0.8rem;
+  font-weight: 700;
+}
+
+.hdrBtn:hover {
+  background: rgba(255, 255, 255, 0.2);
+}
+
+.hdrBtnDanger {
+  border-color: rgba(255, 185, 175, 0.55);
+  color: #ffd7d1;
+}
+
+.bankMenuBar {
+  background: #ffffff;
+  border-bottom: 1px solid #dde7e2;
+  padding: 0 16px;
+}
+
+.bankMenuInner {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  overflow-x: auto;
+  scrollbar-width: thin;
+}
+
+.bankMenuBar .tabButton {
+  min-height: 46px;
+  padding: 0 14px;
+  border: 0;
+  border-bottom: 3px solid transparent;
+  border-radius: 0;
+  background: transparent;
+  color: #52645d;
+  font-size: 0.88rem;
+  font-weight: 700;
+}
+
+.bankMenuBar .tabButton:hover {
+  background: #f6faf8;
+  color: #17201d;
+}
+
+.bankMenuBar .tabButton.tabActive {
+  background: transparent;
+  color: #176b5b;
+  border-bottom-color: #176b5b;
+}
+
+.bankMenuBar .tabButton.tabActive .tabCount {
+  background: #dff4ed;
+  color: #0e5f50;
+}
+
+.heroModeTag {
+  display: inline-flex;
+  align-items: center;
+  padding: 5px 10px;
+  border-radius: 6px;
+  background: rgba(255, 255, 255, 0.16);
+  border: 1px solid rgba(255, 255, 255, 0.24);
+  font-size: 0.8rem;
+  font-weight: 800;
+  letter-spacing: 0.03em;
+}
+
+.heroActions {
+  margin-top: 20px;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+}
+
+.heroCtaPrimary,
+.heroCtaSecondary {
+  min-height: 40px;
+  padding: 0 16px;
+  border-radius: 8px;
+  font-size: 0.9rem;
+  font-weight: 800;
+}
+
+.heroCtaPrimary {
+  border: 1px solid #ffffff;
+  background: #ffffff;
+  color: #135649;
+}
+
+.heroCtaSecondary {
+  border: 1px solid rgba(255, 255, 255, 0.45);
+  background: rgba(255, 255, 255, 0.12);
+  color: #ffffff;
+}
+
+.directorySection {
+  margin-top: 22px;
+}
+
+.directoryHeader {
+  display: flex;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+  margin-bottom: 14px;
+}
+
+.directoryHeader h2 {
+  margin-top: 4px;
+  font-size: 1.28rem;
+}
+
+.lightLabel {
+  color: #63746e !important;
+}
+
+.serviceHubGrid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 14px;
+}
+
+.serviceCard {
+  text-align: left;
+  padding: 18px;
+  border-radius: 8px;
+  border: 1px solid #dde7e2;
+  background: #ffffff;
+  box-shadow: 0 8px 24px rgba(23, 32, 29, 0.04);
+  display: grid;
+  gap: 8px;
+  transition: border-color 0.15s ease, transform 0.15s ease, box-shadow 0.15s ease;
+}
+
+.serviceCard:hover {
+  border-color: #176b5b;
+  transform: translateY(-1px);
+  box-shadow: 0 12px 28px rgba(23, 107, 91, 0.1);
+}
+
+.serviceTop {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.serviceCode {
+  font-size: 0.72rem;
+  font-weight: 800;
+  letter-spacing: 0.06em;
+  color: #176b5b;
+}
+
+.serviceArrow {
+  font-size: 0.8rem;
+  font-weight: 800;
+  color: #63746e;
+}
+
+.serviceCard h3 {
+  margin: 0;
+  font-size: 1.05rem;
+  color: #17201d;
+}
+
+.serviceCard p {
+  color: #5f6f69;
+  font-size: 0.86rem;
+  line-height: 1.45;
+}
+
+.pageBanner {
+  margin-bottom: 18px;
+  padding: 18px 20px;
+  border-radius: 8px;
+  background: #ffffff;
+  border: 1px solid #dde7e2;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  flex-wrap: wrap;
+}
+
+.pageBanner h2 {
+  margin: 4px 0 4px;
+  font-size: 1.32rem;
+}
+
+@media (max-width: 980px) {
+  .serviceHubGrid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+@media (max-width: 620px) {
+  .bankHeader {
+    position: static;
+  }
+
+  .bankTopBar {
+    padding: 10px 10px;
+  }
+
+  .bankTopInner {
+    gap: 10px;
+  }
+
+  .roleSwitcherWrap {
+    width: 100%;
+    justify-content: space-between;
+    padding: 4px 6px 4px 10px;
+  }
+
+  .roleLabel {
+    font-size: 0.72rem;
+  }
+
+  .roleSegmentBtn {
+    padding: 0 10px;
+    font-size: 0.76rem;
+  }
+
+  .bankHeaderControls {
+    width: 100%;
+    display: grid;
+    grid-template-columns: auto 1fr 1fr 1fr;
+    gap: 6px;
+  }
+
+  .hdrBtn {
+    padding: 0 6px;
+    font-size: 0.76rem;
+  }
+
+  .bankMenuBar {
+    padding: 0 6px;
+  }
+
+  .bankMenuBar .tabButton {
+    min-height: 42px;
+    padding: 0 11px;
+    font-size: 0.84rem;
+  }
+
+  .serviceHubGrid {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 10px;
+  }
+
+  .serviceCard {
+    padding: 14px;
+  }
+
+  .pageBanner {
+    padding: 14px;
+  }
 }
