@@ -11,6 +11,7 @@
   "dependencies": {
     "@noble/ed25519": "^3.2.0",
     "jsqr": "^1.4.0",
+    "qr-scanner": "^1.4.2",
     "qrcode-generator": "^2.0.4"
   }
 }

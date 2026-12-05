@@ -222,6 +222,7 @@ h1 {
 
 .panel,
 .widePanel {
+  min-width: 0;
   background: white;
   border: 1px solid #dde7e2;
   border-radius: 8px;
@@ -244,7 +245,8 @@ h1 {
 }
 
 .panel .stepLabel,
-.widePanel .stepLabel {
+.widePanel .stepLabel,
+.modalCard .stepLabel {
   color: #63746e;
 }
 
@@ -378,7 +380,7 @@ select {
 
 .ledgerGrid {
   display: grid;
-  grid-template-columns: 1fr 1fr;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
   gap: 18px;
   margin-top: 18px;
 }
@@ -425,7 +427,7 @@ td {
   .heroBand,
   .workflowGrid,
   .ledgerGrid {
-    grid-template-columns: 1fr;
+    grid-template-columns: minmax(0, 1fr);
   }
 
   .heroBand {
@@ -441,26 +443,122 @@ td {
 @media (max-width: 620px) {
   .appShell {
     width: min(100vw - 20px, 1180px);
-    padding-top: 10px;
+    padding: 12px 0 36px;
   }
 
   .heroBand {
-    min-height: 420px;
-    padding: 20px;
+    min-height: auto;
+    padding: 18px 16px;
+    gap: 14px;
+  }
+
+  .brandRow {
+    margin-bottom: 10px;
+    font-size: 0.96rem;
+  }
+
+  .brandMark {
+    width: 34px;
+    height: 34px;
+    font-size: 0.85rem;
+  }
+
+  h1 {
+    font-size: 1.42rem;
+    line-height: 1.15;
+  }
+
+  .heroCopy p {
+    margin-top: 8px;
+    font-size: 0.86rem;
+    line-height: 1.45;
+  }
+
+  .heroStats {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 8px;
+  }
+
+  .heroStats div {
+    padding: 10px 8px;
+  }
+
+  .heroStats span {
+    font-size: 0.66rem;
+  }
+
+  .heroStats strong {
+    margin-top: 4px;
+    font-size: 1.05rem;
+  }
+
+  .controlStrip {
+    margin: 12px 0;
+    padding: 10px;
+    gap: 10px;
+  }
+
+  .statusCluster {
+    gap: 6px;
+  }
+
+  .pill {
+    width: auto;
+    padding: 5px 9px;
+    font-size: 0.76rem;
+  }
+
+  .stripActions {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 8px;
+  }
+
+  .stripActions .ghostButton {
+    width: 100%;
+    min-height: 38px;
+    padding: 0 10px;
+    font-size: 0.84rem;
   }
 
   .twoInputs {
     grid-template-columns: 1fr;
   }
 
-  .stripActions,
-  .statusCluster {
-    align-items: stretch;
+  .panel,
+  .widePanel {
+    padding: 15px;
   }
 
-  .ghostButton,
-  .pill {
+  .panelHeader {
+    flex-wrap: wrap;
+    gap: 10px;
+    margin-bottom: 14px;
+  }
+
+  .filterBar {
     width: 100%;
+    justify-content: space-between;
+  }
+
+  .packetActions {
+    gap: 8px;
+  }
+
+  .packetActions .ghostButton {
+    flex: 1 1 calc(50% - 4px);
+    min-height: 40px;
+    padding: 0 10px;
+    font-size: 0.86rem;
+  }
+
+  .toast {
+    top: auto;
+    bottom: 14px;
+    left: 10px;
+    right: 10px;
+    max-width: none;
+    text-align: center;
   }
 }
 
@@ -872,27 +970,62 @@ td {
 
 @media (max-width: 980px) {
   .posStatsGrid {
-    grid-template-columns: 1fr 1fr;
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
   }
 
   .posGrid,
   .inspectorGrid {
-    grid-template-columns: 1fr;
+    grid-template-columns: minmax(0, 1fr);
   }
 }
 
 @media (max-width: 620px) {
-  .posStatsGrid,
-  .simGrid,
-  .tokenCard {
+  .simGrid {
     grid-template-columns: 1fr;
   }
 }
 
+.scan-region-highlight-svg {
+  stroke: #34d399 !important;
+}
+
+.code-outline-highlight {
+  stroke: #34d399 !important;
+  stroke-width: 4 !important;
+}
+
 
 /* ---------------------------------------------------------------
-   Real QR Code, Camera Scanner & Two-Device Mode styles
+   Real QR Code, Camera Scanner & Mobile/Merchant Polish
    --------------------------------------------------------------- */
+
+body.merchantMode .heroBand {
+  min-height: auto;
+  padding: 20px 24px;
+  align-items: center;
+}
+
+body.merchantMode .heroCopy p {
+  display: none;
+}
+
+body.merchantMode h1 {
+  font-size: clamp(1.3rem, 2.2vw, 1.85rem);
+}
+
+body.merchantMode .brandRow {
+  margin-bottom: 8px;
+}
+
+.tableScroll {
+  width: 100%;
+  overflow-x: auto;
+  -webkit-overflow-scrolling: touch;
+}
+
+.tableScroll table {
+  min-width: 460px;
+}
 
 .packetVisual {
   display: flex;
@@ -902,33 +1035,31 @@ td {
   gap: 10px;
 }
 
-.terminalQrBox {
-  padding: 10px;
-  border-radius: 8px;
-  background: white;
-  border: 1px solid #c9d8d2;
-  display: grid;
-  place-items: center;
-}
-
-.terminalQrBox svg,
-.qrSvgMount svg {
-  width: 148px;
-  height: 148px;
-  display: block;
-}
-
+.terminalQrBox,
 .qrSvgMount {
-  padding: 8px;
+  padding: 12px;
   border-radius: 8px;
-  background: white;
+  background: #ffffff;
   border: 1px solid #c9d8d2;
   display: grid;
   place-items: center;
+}
+
+.qrImage {
+  display: block;
+  background: #ffffff;
+  image-rendering: pixelated;
+  image-rendering: crisp-edges;
+}
+
+.terminalQrBox .qrImage,
+.qrSvgMount .qrImage {
+  width: 176px;
+  height: 176px;
 }
 
 .tokenCard {
-  grid-template-columns: 166px 1fr;
+  grid-template-columns: 202px 1fr;
 }
 
 .qrScannerBox {
@@ -943,7 +1074,7 @@ td {
   position: relative;
   width: 100%;
   aspect-ratio: 4 / 3;
-  max-height: 280px;
+  max-height: 320px;
   border-radius: 6px;
   overflow: hidden;
   background: #17201d;
@@ -956,13 +1087,16 @@ td {
   display: block;
 }
 
-.qrReticle {
-  position: absolute;
-  inset: 14% 22%;
-  border: 2px solid rgba(255, 255, 255, 0.82);
-  border-radius: 8px;
-  box-shadow: 0 0 0 9999px rgba(23, 32, 29, 0.34);
-  pointer-events: none;
+.qrCameraRow {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-top: 10px;
+}
+
+.qrCameraRow .compactSelect {
+  flex: 1 1 auto;
+  min-width: 0;
 }
 
 .qrScanStatus {
@@ -989,25 +1123,66 @@ td {
 }
 
 .qrModalCard {
-  width: min(460px, 100%);
+  width: min(480px, 100%);
 }
 
 .qrModalMount {
-  padding: 18px;
+  padding: 16px;
   border-radius: 8px;
-  background: white;
+  background: #ffffff;
   border: 1px solid #c9d8d2;
   display: grid;
   place-items: center;
+  width: 100%;
 }
 
-.qrModalMount svg {
-  width: min(360px, 82vw);
-  height: min(360px, 82vw);
-  display: block;
+.qrModalMount .qrImage {
+  width: min(380px, 100%);
+  max-width: 100%;
+  height: auto;
+  aspect-ratio: 1 / 1;
 }
 
 @media (max-width: 620px) {
+  .modalBackdrop {
+    padding: 10px;
+  }
+
+  .modalCard {
+    padding: 14px;
+  }
+
+  .qrModalMount {
+    padding: 10px;
+  }
+
+  .tokenCard {
+    grid-template-columns: 1fr;
+    justify-items: center;
+  }
+
+  .tokenMeta {
+    width: 100%;
+  }
+
+  .posStatsGrid {
+    grid-template-columns: 1fr 1fr;
+    gap: 10px;
+  }
+
+  .statCard {
+    padding: 12px;
+  }
+
+  .statCard strong {
+    font-size: 1.05rem;
+  }
+
+  .qrViewport {
+    aspect-ratio: 1 / 1;
+    max-height: 360px;
+  }
+
   .twoDeviceBanner {
     flex-direction: column;
     align-items: stretch;

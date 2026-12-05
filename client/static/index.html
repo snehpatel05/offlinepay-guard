@@ -161,12 +161,14 @@
                 <h2>Local Sub-Wallet Ledger</h2>
               </div>
             </div>
+            <div class="tableScroll">
             <table>
               <thead>
                 <tr><th>Txn</th><th>Direction</th><th>Status</th><th>Amount</th></tr>
               </thead>
               <tbody id="customerLedger"></tbody>
             </table>
+            </div>
           </article>
 
           <article class="widePanel">
@@ -176,12 +178,14 @@
                 <h2>Pending Sync Ledger</h2>
               </div>
             </div>
+            <div class="tableScroll">
             <table>
               <thead>
                 <tr><th>Txn</th><th>Merchant</th><th>Status</th><th>Amount</th><th>Time</th></tr>
               </thead>
               <tbody id="merchantLedger"></tbody>
             </table>
+            </div>
           </article>
         </section>
       </section>
@@ -234,8 +238,11 @@
 
             <div id="qrScannerBox" class="qrScannerBox hidden">
               <div class="qrViewport">
-                <video id="qrVideo" playsinline muted></video>
-                <div class="qrReticle" aria-hidden="true"></div>
+                <video id="qrVideo" playsinline muted autoplay></video>
+              </div>
+              <div id="qrCameraRow" class="qrCameraRow hidden">
+                <select id="qrCameraSelect" class="compactSelect" aria-label="Select camera lens"></select>
+                <button id="qrFlashBtn" class="ghostButton hidden" type="button">Flash</button>
               </div>
               <div id="qrScanStatus" class="qrScanStatus">Point camera at customer's OfflinePay QR code...</div>
             </div>
@@ -295,6 +302,7 @@
               <button id="exportCsvBtn" class="ghostButton" type="button">Export CSV</button>
             </div>
           </div>
+          <div class="tableScroll">
           <table>
             <thead>
               <tr>
@@ -308,6 +316,7 @@
             </thead>
             <tbody id="posLedgerBody"></tbody>
           </table>
+          </div>
         </article>
       </section>
 
@@ -436,12 +445,14 @@
                 <h2>Central Verified Ledger</h2>
               </div>
             </div>
+            <div class="tableScroll">
             <table>
               <thead>
                 <tr><th>Txn</th><th>Merchant</th><th>Amount</th><th>Packet Hash</th><th>Verified</th></tr>
               </thead>
               <tbody id="centralLedgerBody"></tbody>
             </table>
+            </div>
           </article>
 
           <article class="widePanel">
@@ -451,12 +462,14 @@
                 <h2>Risk Reports</h2>
               </div>
             </div>
+            <div class="tableScroll">
             <table>
               <thead>
                 <tr><th>Batch</th><th>Score</th><th>Summary</th><th>Time</th></tr>
               </thead>
               <tbody id="riskHistoryBody"></tbody>
             </table>
+            </div>
           </article>
         </section>
 
@@ -467,12 +480,14 @@
               <h2>System Audit Log</h2>
             </div>
           </div>
+          <div class="tableScroll">
           <table>
             <thead>
               <tr><th>Event</th><th>Actor</th><th>Summary</th><th>Time</th></tr>
             </thead>
             <tbody id="auditEventsBody"></tbody>
           </table>
+          </div>
         </article>
       </section>
 
@@ -571,7 +586,7 @@
     </div>
 
     <script src="/vendor/qrcode.js"></script>
-    <script src="/vendor/jsQR.js"></script>
+    <script src="/vendor/qr-scanner.legacy.min.js"></script>
     <script src="/vendor/ed25519.js"></script>
     <script src="/app.js"></script>
   </body>
