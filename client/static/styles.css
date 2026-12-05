@@ -1188,3 +1188,42 @@ body.merchantMode .brandRow {
     align-items: stretch;
   }
 }
+
+
+.manualBox {
+  margin-top: 12px;
+  border: 1px solid #dde7e2;
+  border-radius: 8px;
+  background: #f9fbfa;
+}
+
+.manualBox summary {
+  padding: 11px 14px;
+  font-size: 0.86rem;
+  font-weight: 700;
+  color: #52645d;
+  cursor: pointer;
+  list-style: none;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+
+.manualBox summary::after {
+  content: "+";
+  font-weight: 800;
+  color: #176b5b;
+}
+
+.manualBox[open] summary::after {
+  content: "−";
+}
+
+.manualBody {
+  padding: 0 12px 12px;
+}
+
+.manualBody .packetBox {
+  margin-top: 2px;
+  height: 84px;
+}

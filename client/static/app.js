@@ -770,6 +770,7 @@ const elements = {
   posFullscreenQrBtn: document.querySelector("#posFullscreenQrBtn"),
   posDownloadPacketBtn: document.querySelector("#posDownloadPacketBtn"),
   posSyncNowBtn: document.querySelector("#posSyncNowBtn"),
+  posRiskBox: document.querySelector("#posRiskBox"),
   copyMerchantUrlBtn: document.querySelector("#copyMerchantUrlBtn"),
   posStatusFilter: document.querySelector("#posStatusFilter"),
   exportCsvBtn: document.querySelector("#exportCsvBtn"),
@@ -838,7 +839,7 @@ const elements = {
 
 let appConfig = null;
 let appState = null;
-let isOnline = true;
+let isOnline = navigator.onLine !== false;
 let keyRegistered = false;
 
 const money = (paise) =>
@@ -1406,8 +1407,8 @@ const refresh = async () => {
   renderAllViews();
 };
 
-const setNetwork = async () => {
-  isOnline = !isOnline;
+const applyNetworkUi = async (online) => {
+  isOnline = Boolean(online);
   elements.networkPill.textContent = isOnline ? "Online mode" : "Offline mode";
   elements.networkBtn.textContent = isOnline ? "Go Offline" : "Go Online";
   elements.networkPill.classList.toggle("pillActive", isOnline);
@@ -1421,6 +1422,11 @@ const setNetwork = async () => {
   }
   renderPolicyAndHealth();
 };
+
+const setNetwork = () => applyNetworkUi(!isOnline);
+
+window.addEventListener("online", () => applyNetworkUi(true));
+window.addEventListener("offline", () => applyNetworkUi(false));
 
 const handlePreload = async () => {
   if (!requireOnline("Wallet preload")) return;
@@ -1649,31 +1655,38 @@ const handleTamper = () => {
   toast("Packet changed. Accepting it should now fail signature validation.", "info");
 };
 
-const renderRisk = (report) => {
-  elements.riskBox.classList.remove("hidden");
-  elements.riskBox.innerHTML = "";
+const renderRiskInto = (targetEl, report) => {
+  if (!targetEl) return;
+  targetEl.classList.remove("hidden");
+  targetEl.innerHTML = "";
 
   const scoreLine = document.createElement("div");
   const label = document.createElement("span");
   const score = document.createElement("strong");
-  label.textContent = "AI Risk Score";
+  label.textContent = `AI Risk Score (${report.model || "heuristic"})`;
   score.textContent = `${report.score}/100`;
   scoreLine.append(label, score);
 
   const summary = document.createElement("p");
   summary.textContent = report.summary;
-  elements.riskBox.append(scoreLine, summary);
+  targetEl.append(scoreLine, summary);
 
   (report.findings || []).slice(0, 3).forEach((finding) => {
     const small = document.createElement("small");
     small.textContent = finding;
-    elements.riskBox.appendChild(small);
+    targetEl.appendChild(small);
   });
+};
+
+const renderRisk = (report) => {
+  renderRiskInto(elements.riskBox, report);
+  renderRiskInto(elements.posRiskBox, report);
 };
 
 const handleSync = async () => {
   if (!requireOnline("Ledger reconciliation")) return;
   setBusy(elements.syncBtn, true, "");
+  setBusy(elements.posSyncNowBtn, true, "");
   try {
     const merchant = loadMerchantState();
     const packets = merchant.pendingMerchantLedger.map((entry) => ({
@@ -1693,13 +1706,14 @@ const handleSync = async () => {
     if (result.rejected > 0) {
       toast(`${result.synced} synced, ${result.rejected} rejected in ${result.batchId}.`, "error");
     } else {
-      toast(`${result.synced} transaction(s) synced in ${result.batchId}.`, "success");
+      toast(`${result.synced} transaction(s) synced · AI Risk ${result.riskReport.score}/100.`, "success");
     }
     await refresh();
   } catch (error) {
     toast(error.message, "error");
   } finally {
-    setBusy(elements.syncBtn, false, "Sync Pending Ledger");
+    setBusy(elements.syncBtn, false, "Sync & Run AI Risk Review");
+    setBusy(elements.posSyncNowBtn, false, "Settle & Run AI Risk Review");
   }
 };
 
@@ -2196,6 +2210,7 @@ elements.resetBtn.addEventListener("click", async () => {
   localStorage.removeItem(MERCHANT_DEVICE_STORAGE);
   clearActivePacketUi("Packet hash appears after generation.");
   elements.riskBox.className = "riskBox hidden";
+  elements.posRiskBox.className = "riskBox hidden";
   toast("Demo state reset.", "info");
   await refresh();
 });

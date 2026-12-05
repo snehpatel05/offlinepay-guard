@@ -148,7 +148,7 @@
               <div id="packetHash">Packet hash appears after generation.</div>
               <button id="showFullscreenQrBtn" class="tableLinkBtn hidden" type="button">Fullscreen QR</button>
             </div>
-            <button id="syncBtn" class="primaryButton" type="button">Sync Pending Ledger</button>
+            <button id="syncBtn" class="primaryButton" type="button">Sync &amp; Run AI Risk Review</button>
             <div id="riskBox" class="riskBox hidden"></div>
           </article>
         </section>
@@ -215,12 +215,12 @@
           <article class="panel">
             <div class="panelHeader">
               <div>
-                <span class="stepLabel">Terminal Configuration</span>
-                <h2>Merchant Counter &amp; Receive</h2>
+                <span class="stepLabel">Step 1 · Accept Payment</span>
+                <h2>Scan Customer QR</h2>
               </div>
               <span id="posCertBadge" class="tableBadge">Cert Pending</span>
             </div>
-            <label for="posMerchantSelect">Merchant Profile</label>
+            <label for="posMerchantSelect">Shop / Merchant Profile</label>
             <div class="inputWrap">
               <select id="posMerchantSelect">
                 <option value="MCH1">MCH1 — Campus Canteen (Food &amp; Beverage)</option>
@@ -229,14 +229,14 @@
               </select>
             </div>
 
-            <div class="packetActions" style="margin-bottom: 12px;">
-              <button id="startQrScanBtn" class="ghostButton" type="button">Scan Customer QR</button>
+            <button id="startQrScanBtn" class="primaryButton" style="margin-top: 2px;" type="button">Scan Customer QR</button>
+            <div class="packetActions" style="margin-top: 10px;">
               <button id="stopQrScanBtn" class="ghostButton dangerText hidden" type="button">Stop Camera</button>
-              <button id="scanQrFileBtn" class="ghostButton" type="button">Scan QR Image</button>
+              <button id="scanQrFileBtn" class="ghostButton" type="button">Scan from Photo</button>
               <input id="scanQrFileInput" type="file" accept="image/*" class="hidden" />
             </div>
 
-            <div id="qrScannerBox" class="qrScannerBox hidden">
+            <div id="qrScannerBox" class="qrScannerBox hidden" style="margin-top: 12px;">
               <div class="qrViewport">
                 <video id="qrVideo" playsinline muted autoplay></video>
               </div>
@@ -247,42 +247,52 @@
               <div id="qrScanStatus" class="qrScanStatus">Point camera at customer's OfflinePay QR code...</div>
             </div>
 
-            <label for="posPacketInput">Receive Customer IOU Packet</label>
-            <textarea
-              id="posPacketInput"
-              class="packetBox"
-              placeholder="Scan a QR code above, paste an OPG1... packet, or click 'Load Latest'"
-            ></textarea>
-
-            <div class="packetActions">
-              <button id="posLoadLatestBtn" class="ghostButton" type="button">Load Latest Packet</button>
-              <button id="posAcceptBtn" class="ghostButton" type="button">Verify &amp; Accept Offline</button>
-              <button id="posClearBtn" class="ghostButton" type="button">Clear</button>
-            </div>
+            <details class="manualBox">
+              <summary>Manual Packet Paste (Single-Device Shortcut)</summary>
+              <div class="manualBody">
+                <textarea
+                  id="posPacketInput"
+                  class="packetBox"
+                  placeholder="Paste customer OPG1/OPG2 packet here or click 'Load Latest'"
+                ></textarea>
+                <div class="packetActions">
+                  <button id="posLoadLatestBtn" class="ghostButton" type="button">Load Latest</button>
+                  <button id="posAcceptBtn" class="ghostButton" type="button">Verify &amp; Accept</button>
+                  <button id="posClearBtn" class="ghostButton" type="button">Clear</button>
+                </div>
+              </div>
+            </details>
           </article>
 
           <article class="panel">
             <div class="panelHeader">
               <div>
-                <span class="stepLabel">Offline Handoff</span>
-                <h2>Scannable QR Transfer Token</h2>
+                <span class="stepLabel">Step 2 · Reconciliation</span>
+                <h2>Settle &amp; AI Risk Review</h2>
               </div>
-              <span class="panelIcon">QR</span>
+              <span class="panelIcon">AI</span>
             </div>
-            <div id="posTokenPreview" class="tokenPreview">
-              <div class="tokenPlaceholder">
-                Generate an offline payment on the Terminal tab to display a scannable QR code for a second merchant device.
+            <p class="mutedCopy">
+              When back online, settle accepted offline receipts to the central ledger and run Gemini AI risk analysis on the batch.
+            </p>
+            <button id="posSyncNowBtn" class="primaryButton" type="button">Settle &amp; Run AI Risk Review</button>
+            <div id="posRiskBox" class="riskBox hidden"></div>
+
+            <details class="manualBox" style="margin-top: 14px;">
+              <summary>Active Customer QR &amp; Share Merchant Link</summary>
+              <div class="manualBody">
+                <div id="posTokenPreview" class="tokenPreview">
+                  <div class="tokenPlaceholder">
+                    Generate a payment on the Terminal tab to view its QR token here.
+                  </div>
+                </div>
+                <div class="packetActions" style="margin-top: 10px;">
+                  <button id="posFullscreenQrBtn" class="ghostButton" type="button">Fullscreen QR</button>
+                  <button id="posDownloadPacketBtn" class="ghostButton" type="button">Download .opg</button>
+                  <button id="copyMerchantUrlBtn" class="ghostButton" type="button">Copy Merchant URL</button>
+                </div>
               </div>
-            </div>
-            <div class="packetActions" style="margin-top: 14px;">
-              <button id="posFullscreenQrBtn" class="ghostButton" type="button">Fullscreen QR</button>
-              <button id="posDownloadPacketBtn" class="ghostButton" type="button">Download .opg Token</button>
-              <button id="posSyncNowBtn" class="ghostButton" type="button">Settle Pending Queue</button>
-            </div>
-            <div class="twoDeviceBanner">
-              <span>Testing across two phones? Open Merchant Terminal on Phone 2 while online, then go offline on both.</span>
-              <button id="copyMerchantUrlBtn" class="tableLinkBtn" type="button">Copy Merchant URL</button>
-            </div>
+            </details>
           </article>
         </section>
 
